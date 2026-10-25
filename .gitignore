@@ -1,41 +1,21 @@
-.vs/
-Generated Files/
-x64/
-x86/
-ARM64/
-AppPackages/
-dist/
-Last Ric.bc48f16e/
-packages/
-browser-extension/node_modules/
-tests/**/bin/
-tests/**/obj/
+# All build output (binaries, intermediates, generated sources, NuGet packages,
+# installers, MSIX packages) is routed here by Directory.Build.props / NuGet.Config.
+build/
 
+# Visual Studio
+.vs/
+*.user
+*.suo
 *.VC.db
 *.VC.VC.opendb
 *.opendb
 *.sdf
-*.suo
-*.user
 *.ncb
 *.aps
-*.ilk
 *.ipch
-*.tlog
-*.lastbuildstate
-*.recipe
-*.iobj
-*.ipdb
-*.pdb
-*.obj
-*.idb
-*.cachefile
-*.appxupload
-*.msix
-*.msixbundle
-*.msixupload
-*.appinstaller
-*_TemporaryKey.pfx
 
-bin/
-obj/
+# Signing material never belongs in the repo
+*.pfx
+
+# Browser extension tooling
+browser-extension/node_modules/

@@ -2,16 +2,28 @@
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
     <Filter Include="Assets">
-      <UniqueIdentifier>{bc48f16e-3293-41e4-bd1b-30273549d532}</UniqueIdentifier>
+      <UniqueIdentifier>{94192286-b7cf-5c57-8793-8a56455777cf}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Assets\CreativeLogos">
+      <UniqueIdentifier>{6f7e893a-b61f-59e5-bfdc-4b9d3876bc37}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Assets\ProductiveLogos">
+      <UniqueIdentifier>{e1c0ddf8-3d90-5131-9685-78aad19b8c85}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Generated Files">
+      <UniqueIdentifier>{b75b0b47-3292-5054-b225-3bb4fb4c5a28}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="packaging">
+      <UniqueIdentifier>{ae298a9d-93d1-575f-aa88-6cc4e216a3c9}</UniqueIdentifier>
     </Filter>
     <Filter Include="src">
-      <UniqueIdentifier>{a1b2c3d4-e5f6-4789-0123-456789abcdef}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="src\ui">
-      <UniqueIdentifier>{b2c3d4e5-f6a7-5890-1234-567890abcdef}</UniqueIdentifier>
+      <UniqueIdentifier>{be22fe8d-d18a-58c8-b936-18c9ad2f8657}</UniqueIdentifier>
     </Filter>
     <Filter Include="src\core">
-      <UniqueIdentifier>{c3d4e5f6-a7b8-6901-2345-678901abcdef}</UniqueIdentifier>
+      <UniqueIdentifier>{29dddfa8-78f2-5c25-87d9-385305868ebd}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\ui">
+      <UniqueIdentifier>{7e969e11-4d4c-56cf-a3db-82e463f58ffb}</UniqueIdentifier>
     </Filter>
   </ItemGroup>
   <ItemGroup>
@@ -20,13 +32,13 @@
     </ApplicationDefinition>
   </ItemGroup>
   <ItemGroup>
-    <Page Include="src\ui\MainWindow.xaml">
-      <Filter>src\ui</Filter>
-    </Page>
     <Page Include="src\ui\CreativePageControl.xaml">
       <Filter>src\ui</Filter>
     </Page>
     <Page Include="src\ui\HomePageControl.xaml">
+      <Filter>src\ui</Filter>
+    </Page>
+    <Page Include="src\ui\MainWindow.xaml">
       <Filter>src\ui</Filter>
     </Page>
     <Page Include="src\ui\MusicPageControl.xaml">
@@ -43,13 +55,13 @@
     </Page>
   </ItemGroup>
   <ItemGroup>
-    <Midl Include="src\ui\MainWindow.idl">
-      <Filter>src\ui</Filter>
-    </Midl>
     <Midl Include="src\ui\CreativePageControl.idl">
       <Filter>src\ui</Filter>
     </Midl>
     <Midl Include="src\ui\HomePageControl.idl">
+      <Filter>src\ui</Filter>
+    </Midl>
+    <Midl Include="src\ui\MainWindow.idl">
       <Filter>src\ui</Filter>
     </Midl>
     <Midl Include="src\ui\MusicPageControl.idl">
@@ -66,10 +78,102 @@
     </Midl>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="src\core\BrowserNativeMessaging.cpp">
+    <ClInclude Include="src\core\BrowserNativeMessaging.h">
+      <Filter>src\core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\ActivityLaneCoordinator.h">
+      <Filter>src\core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\ActivityPresenceHelpers.h">
+      <Filter>src\core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\AppEnums.h">
+      <Filter>src\core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\pch.h">
+      <Filter>src\core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\CreativeDetector.h">
+      <Filter>src\core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\CreativePresenceManager.h">
+      <Filter>src\core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\DiagnosticsLog.h">
+      <Filter>src\core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\ProductiveDetector.h">
+      <Filter>src\core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\ProductivePresenceManager.h">
+      <Filter>src\core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\SettingsImport.h">
+      <Filter>src\core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\SettingsModels.h">
+      <Filter>src\core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\SettingsStore.h">
+      <Filter>src\core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\StartupRegistration.h">
+      <Filter>src\core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\TextUtilities.h">
+      <Filter>src\core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ui\App.xaml.h">
+      <Filter>src\ui</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ui\AppPage.h">
+      <Filter>src\ui</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ui\CreativePageControl.xaml.h">
+      <Filter>src\ui</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ui\HomePageControl.xaml.h">
+      <Filter>src\ui</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ui\MainWindow.xaml.h">
+      <Filter>src\ui</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ui\MusicPageControl.xaml.h">
+      <Filter>src\ui</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ui\PageModels.h">
+      <Filter>src\ui</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ui\SettingsUiBinder.h">
+      <Filter>src\ui</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ui\WindowTrayController.h">
+      <Filter>src\ui</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ui\ProductivityPageControl.xaml.h">
+      <Filter>src\ui</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ui\SettingsDiagnosticsPanel.xaml.h">
+      <Filter>src\ui</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ui\SettingsPageControl.xaml.h">
+      <Filter>src\ui</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\MediaDetector.h">
+      <Filter>src\core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\DiscordRPC.h">
+      <Filter>src\core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\PresenceManager.h">
+      <Filter>src\core</Filter>
+    </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="src\core\pch.cpp">
       <Filter>src\core</Filter>
     </ClCompile>
-    <ClCompile Include="src\core\pch.cpp">
+    <ClCompile Include="src\core\BrowserNativeMessaging.cpp">
       <Filter>src\core</Filter>
     </ClCompile>
     <ClCompile Include="src\core\CreativeDetector.cpp">
@@ -84,13 +188,12 @@
     <ClCompile Include="src\core\ProductivePresenceManager.cpp">
       <Filter>src\core</Filter>
     </ClCompile>
-    <ClCompile Include="src\core\MediaDetector.cpp">
+    <ClCompile Include="src\core\SettingsStore.cpp">
       <Filter>src\core</Filter>
     </ClCompile>
-    <ClCompile Include="src\core\DiscordRPC.cpp">
+    <ClCompile Include="src\core\StartupRegistration.cpp">
       <Filter>src\core</Filter>
     </ClCompile>
-    <ClCompile Include="$(GeneratedFilesDir)module.g.cpp" />
     <ClCompile Include="src\ui\App.xaml.cpp">
       <Filter>src\ui</Filter>
     </ClCompile>
@@ -118,132 +221,85 @@
     <ClCompile Include="src\ui\SettingsPageControl.xaml.cpp">
       <Filter>src\ui</Filter>
     </ClCompile>
+    <ClCompile Include="src\core\MediaDetector.cpp">
+      <Filter>src\core</Filter>
+    </ClCompile>
+    <ClCompile Include="src\core\DiscordRPC.cpp">
+      <Filter>src\core</Filter>
+    </ClCompile>
     <ClCompile Include="src\core\PresenceManager.cpp">
       <Filter>src\core</Filter>
     </ClCompile>
-    <ClCompile Include="src\core\SettingsStore.cpp">
-      <Filter>src\core</Filter>
-    </ClCompile>
-    <ClCompile Include="src\core\StartupRegistration.cpp">
-      <Filter>src\core</Filter>
+    <ClCompile Include="$(GeneratedFilesDir)module.g.cpp">
+      <Filter>Generated Files</Filter>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="src\core\BrowserNativeMessaging.h">
-      <Filter>src\core</Filter>
-    </ClInclude>
-    <ClInclude Include="src\core\ActivityPresenceHelpers.h">
-      <Filter>src\core</Filter>
-    </ClInclude>
-    <ClInclude Include="src\core\AppEnums.h">
-      <Filter>src\core</Filter>
-    </ClInclude>
-    <ClInclude Include="src\core\pch.h">
-      <Filter>src\core</Filter>
-    </ClInclude>
-    <ClInclude Include="src\core\CreativeDetector.h">
-      <Filter>src\core</Filter>
-    </ClInclude>
-    <ClInclude Include="src\core\CreativePresenceManager.h">
-      <Filter>src\core</Filter>
-    </ClInclude>
-    <ClInclude Include="src\core\MediaDetector.h">
-      <Filter>src\core</Filter>
-    </ClInclude>
-    <ClInclude Include="src\core\DiscordRPC.h">
-      <Filter>src\core</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ui\App.xaml.h">
-      <Filter>src\ui</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ui\AppPage.h">
-      <Filter>src\ui</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ui\CreativePageControl.xaml.h">
-      <Filter>src\ui</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ui\HomePageControl.xaml.h">
-      <Filter>src\ui</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ui\MainWindow.xaml.h">
-      <Filter>src\ui</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ui\MusicPageControl.xaml.h">
-      <Filter>src\ui</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ui\PageModels.h">
-      <Filter>src\ui</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ui\ProductivityPageControl.xaml.h">
-      <Filter>src\ui</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ui\SettingsDiagnosticsPanel.xaml.h">
-      <Filter>src\ui</Filter>
-    </ClInclude>
-    <ClInclude Include="src\ui\SettingsPageControl.xaml.h">
-      <Filter>src\ui</Filter>
-    </ClInclude>
-    <ClInclude Include="src\core\DiagnosticsLog.h">
-      <Filter>src\core</Filter>
-    </ClInclude>
-    <ClInclude Include="src\core\ProductiveDetector.h">
-      <Filter>src\core</Filter>
-    </ClInclude>
-    <ClInclude Include="src\core\ProductivePresenceManager.h">
-      <Filter>src\core</Filter>
-    </ClInclude>
-    <ClInclude Include="src\core\PresenceManager.h">
-      <Filter>src\core</Filter>
-    </ClInclude>
-    <ClInclude Include="src\core\SettingsModels.h">
-      <Filter>src\core</Filter>
-    </ClInclude>
-    <ClInclude Include="src\core\SettingsStore.h">
-      <Filter>src\core</Filter>
-    </ClInclude>
-    <ClInclude Include="src\core\StartupRegistration.h">
-      <Filter>src\core</Filter>
-    </ClInclude>
-    <ClInclude Include="src\core\TextUtilities.h">
-      <Filter>src\core</Filter>
-    </ClInclude>
-  </ItemGroup>
-  <ItemGroup>
-    <Image Include="Assets\Wide310x150Logo.scale-200.png">
+    <Image Include="Assets\LockScreenLogo.scale-200.png">
       <Filter>Assets</Filter>
     </Image>
-    <Image Include="Assets\StoreLogo.png">
-      <Filter>Assets</Filter>
-    </Image>
-    <Image Include="Assets\Square150x150Logo.scale-200.png">
-      <Filter>Assets</Filter>
-    </Image>
-    <Image Include="Assets\Square44x44Logo.targetsize-24_altform-unplated.png">
-      <Filter>Assets</Filter>
-    </Image>
-    <Image Include="Assets\Square44x44Logo.scale-200.png">
+    <Image Include="Assets\logo.ico">
       <Filter>Assets</Filter>
     </Image>
     <Image Include="Assets\SplashScreen.scale-200.png">
       <Filter>Assets</Filter>
     </Image>
-    <Image Include="Assets\LockScreenLogo.scale-200.png">
+    <Image Include="Assets\Square150x150Logo.scale-200.png">
       <Filter>Assets</Filter>
     </Image>
-    <Image Include="Assets\logo.ico" />
+    <Image Include="Assets\Square44x44Logo.scale-200.png">
+      <Filter>Assets</Filter>
+    </Image>
+    <Image Include="Assets\Square44x44Logo.targetsize-24_altform-unplated.png">
+      <Filter>Assets</Filter>
+    </Image>
+    <Image Include="Assets\StoreLogo.png">
+      <Filter>Assets</Filter>
+    </Image>
+    <Image Include="Assets\Wide310x150Logo.scale-200.png">
+      <Filter>Assets</Filter>
+    </Image>
+    <Image Include="Assets\CreativeLogos\*.png">
+      <Filter>Assets\CreativeLogos</Filter>
+    </Image>
+    <Image Include="Assets\CreativeLogos\*.jpg">
+      <Filter>Assets\CreativeLogos</Filter>
+    </Image>
+    <Image Include="Assets\CreativeLogos\*.jpeg">
+      <Filter>Assets\CreativeLogos</Filter>
+    </Image>
+    <Image Include="Assets\CreativeLogos\*.webp">
+      <Filter>Assets\CreativeLogos</Filter>
+    </Image>
+    <Image Include="Assets\ProductiveLogos\*.png">
+      <Filter>Assets\ProductiveLogos</Filter>
+    </Image>
+    <Image Include="Assets\ProductiveLogos\*.jpg">
+      <Filter>Assets\ProductiveLogos</Filter>
+    </Image>
+    <Image Include="Assets\ProductiveLogos\*.jpeg">
+      <Filter>Assets\ProductiveLogos</Filter>
+    </Image>
+    <Image Include="Assets\ProductiveLogos\*.webp">
+      <Filter>Assets\ProductiveLogos</Filter>
+    </Image>
   </ItemGroup>
   <ItemGroup>
-    <Manifest Include="app.manifest" />
+    <Manifest Include="packaging\app.manifest">
+      <Filter>packaging</Filter>
+    </Manifest>
   </ItemGroup>
   <ItemGroup>
-    <AppxManifest Include="Package.appxmanifest" />
+    <AppxManifest Include="packaging\Package.appxmanifest">
+      <Filter>packaging</Filter>
+    </AppxManifest>
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="packaging\app_icon.rc">
+      <Filter>packaging</Filter>
+    </ResourceCompile>
   </ItemGroup>
   <ItemGroup>
     <None Include="packages.config" />
-    <None Include="Last Rich Presence_TemporaryKey.pfx" />
-  </ItemGroup>
-  <ItemGroup>
-    <Natvis Include="$(MSBuildThisFileDirectory)..\..\natvis\wil.natvis" />
-    <Natvis Include="$(MSBuildThisFileDirectory)..\..\natvis\wil.natstepfilter" />
   </ItemGroup>
 </Project>
