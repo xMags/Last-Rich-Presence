@@ -4,11 +4,23 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include <winrt/base.h>
 
 namespace lrp::ui
 {
+    // One row in the Music page source lists.
+    struct MediaSourceToggle
+    {
+        std::wstring key;
+        std::wstring displayName;
+        std::wstring detail;
+        bool enabled{ true };
+
+        bool operator==(MediaSourceToggle const&) const = default;
+    };
+
     struct MusicPageSettings
     {
         bool showTimestamps{ true };
@@ -16,6 +28,8 @@ namespace lrp::ui
         bool sourceDebugMode{ false };
         bool showPaused{ true };
         bool showAlbumArt{ true };
+        std::vector<MediaSourceToggle> catalogSources;
+        std::vector<MediaSourceToggle> discoveredSources;
 
         bool operator==(MusicPageSettings const&) const = default;
     };
@@ -82,7 +96,6 @@ namespace lrp::ui
         int32_t creativeActivityTypeIndex{ 0 };
         int32_t productiveActivityTypeIndex{ 0 };
         bool sensitiveKeywordFilter{ true };
-        bool strictBrowserPrivacy{ false };
         bool suppressBrowserAlbumArt{ false };
         winrt::hstring blockedAppSitesRaw{};
         int32_t themeModeIndex{ 0 };
@@ -102,6 +115,8 @@ namespace lrp::ui
         winrt::hstring positionText{ L"0:00" };
         winrt::hstring durationText{ L"0:00" };
         winrt::hstring playbackStateText{ L"Idle" };
+        // Shown under "Nothing playing"; explains why a playing session is hidden.
+        winrt::hstring emptyStateDetail{ L"Start playing something to see it here" };
         bool showSourceBadge{ false };
         winrt::hstring sourceText{ L"No source" };
         bool showSourceDebug{ false };

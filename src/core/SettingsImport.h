@@ -177,7 +177,6 @@ namespace lrp::settings
         applyBool(L"ShowAlbumArt", result.settings.media.showAlbumArt);
         applyBool(L"ShowDefaultIdleStatus", result.settings.media.showDefaultIdleStatus);
         applyBool(L"SensitiveKeywordFilter", result.settings.media.sensitiveKeywordFilter);
-        applyBool(L"StrictBrowserPrivacy", result.settings.media.strictBrowserPrivacy);
         applyBool(L"SuppressBrowserAlbumArt", result.settings.media.suppressBrowserAlbumArt);
 
         applyBool(L"RichPresenceEnabled", result.settings.behavior.richPresenceEnabled);

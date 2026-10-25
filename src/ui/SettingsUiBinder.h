@@ -2,9 +2,24 @@
 
 #include "PageModels.h"
 #include "SettingsModels.h"
+#include "media/MediaSourceCatalog.h"
+#include "media/MediaSourcePolicy.h"
+
+#include <algorithm>
 
 namespace lrp::ui
 {
+    inline std::wstring DescribeCatalogSourceReach(const lrp::media::MediaCatalogEntry& entry)
+    {
+        const bool desktop = !entry.appIdTokens.empty();
+        const bool web = !entry.extensionSiteKey.empty();
+        if (desktop && web)
+            return L"Desktop app and web player";
+        if (web)
+            return L"Web player (needs the browser extension)";
+        return L"Desktop app";
+    }
+
     inline MusicPageSettings BuildMusicPageSettings(const lrp::settings::PersistedSettings& settings)
     {
         MusicPageSettings result{};
@@ -13,6 +28,24 @@ namespace lrp::ui
         result.sourceDebugMode = settings.media.sourceDebugMode;
         result.showPaused = settings.media.showPaused;
         result.showAlbumArt = settings.media.showAlbumArt;
+
+        const auto& sources = settings.media.sources;
+        for (const auto& entry : lrp::media::MediaCatalog())
+        {
+            result.catalogSources.push_back({
+                std::wstring(entry.key),
+                std::wstring(entry.displayName),
+                DescribeCatalogSourceReach(entry),
+                lrp::media::IsCatalogSourceEnabled(sources, entry.key) });
+        }
+
+        // Newest discoveries first: that is the app the user most likely just noticed.
+        auto discovered = sources.discovered;
+        std::stable_sort(discovered.begin(), discovered.end(),
+            [](const auto& left, const auto& right) { return left.firstSeenUnixSeconds > right.firstSeenUnixSeconds; });
+        for (const auto& source : discovered)
+            result.discoveredSources.push_back({ source.key, source.displayName, source.appUserModelId, source.enabled });
+
         return result;
     }
 
@@ -28,7 +61,6 @@ namespace lrp::ui
         result.creativeActivityTypeIndex = lrp::settings::ActivityTypeOverrideToComboIndex(settings.creative.activityTypeOverride);
         result.productiveActivityTypeIndex = lrp::settings::ActivityTypeOverrideToComboIndex(settings.productive.activityTypeOverride);
         result.sensitiveKeywordFilter = settings.media.sensitiveKeywordFilter;
-        result.strictBrowserPrivacy = settings.media.strictBrowserPrivacy;
         result.suppressBrowserAlbumArt = settings.media.suppressBrowserAlbumArt;
         result.blockedAppSitesRaw = winrt::hstring(settings.media.blockedAppSiteTermsRaw);
         result.themeModeIndex = lrp::settings::ThemeModeToComboIndex(settings.behavior.themeMode);
@@ -93,6 +125,13 @@ namespace lrp::ui
         settings.media.sourceDebugMode = pageSettings.sourceDebugMode;
         settings.media.showPaused = pageSettings.showPaused;
         settings.media.showAlbumArt = pageSettings.showAlbumArt;
+
+        // Rows the page does not know about (e.g. an app discovered after it last
+        // rendered) are left untouched.
+        for (const auto& toggle : pageSettings.catalogSources)
+            lrp::media::SetCatalogSourceEnabled(settings.media.sources, toggle.key, toggle.enabled);
+        for (const auto& toggle : pageSettings.discoveredSources)
+            lrp::media::SetDiscoveredSourceEnabled(settings.media.sources, toggle.key, toggle.enabled);
     }
 
     inline void ApplySettingsPageSettings(
@@ -108,7 +147,6 @@ namespace lrp::ui
 
         settings.media.showDefaultIdleStatus = pageSettings.showDefaultIdleStatus;
         settings.media.sensitiveKeywordFilter = pageSettings.sensitiveKeywordFilter;
-        settings.media.strictBrowserPrivacy = pageSettings.strictBrowserPrivacy;
         settings.media.suppressBrowserAlbumArt = pageSettings.suppressBrowserAlbumArt;
         settings.media.activityTypeOverride = lrp::settings::ActivityTypeOverrideFromComboIndex(pageSettings.mediaActivityTypeIndex);
         if (includeBlockedTermsRaw)

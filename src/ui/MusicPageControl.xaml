@@ -31,9 +31,13 @@
                            Style="{StaticResource SubtitleTextBlockStyle}"
                            HorizontalAlignment="Center"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                <TextBlock Text="Start playing something to see it here"
+                <TextBlock x:Name="MusicEmptyStateDetail"
+                           Text="Start playing something to see it here"
                            Style="{StaticResource SubtleCaptionTextStyle}"
                            HorizontalAlignment="Center"
+                           HorizontalTextAlignment="Center"
+                           TextWrapping="Wrap"
+                           MaxWidth="460"
                            Margin="0,4,0,0"/>
             </StackPanel>
 
@@ -328,16 +332,57 @@
                 </Grid>
             </Border>
 
-            <!-- Supported Sources info -->
-            <Border Style="{StaticResource SettingsCardStyle}" Margin="0,8,0,0">
-                <StackPanel>
-                    <TextBlock Text="Supported Sources"
-                               Style="{StaticResource BodyStrongTextBlockStyle}"
-                               Margin="0,0,0,8"/>
-                    <TextBlock Style="{StaticResource CaptionTextBlockStyle}"
-                               TextWrapping="Wrap"
+            <!-- ============ SOURCE ALLOWLIST ============ -->
+            <TextBlock Text="WHAT CAN APPEAR ON DISCORD"
+                       Style="{StaticResource SectionOverlineTextStyle}"
+                       Margin="0,16,0,12"/>
+
+            <Border Style="{StaticResource SettingsCardStyle}">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="Players &amp; services" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+                    <TextBlock Text="Only checked sources are shared. A website is shared only when the browser extension confirms it is one of these services, so other tabs never appear."
+                               Style="{StaticResource CaptionTextBlockStyle}"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                               Text="Spotify, Apple Music, YouTube Music (browser), Tidal, Deezer, foobar2000, VLC, MusicBee, AIMP, Winamp, iTunes, Groove Music, SoundCloud (browser), Amazon Music, and any app that uses Windows Media Controls."/>
+                               TextWrapping="Wrap"/>
+
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Button Grid.Column="1"
+                                Content="Select all"
+                                Click="OnSelectAllSourcesClicked"/>
+                        <Button Grid.Column="2"
+                                Content="Deselect all"
+                                Margin="8,0,0,0"
+                                Click="OnDeselectAllSourcesClicked"/>
+                    </Grid>
+
+                    <!-- Rows are generated from the source catalog in code-behind. -->
+                    <Grid x:Name="CatalogSourcesGrid" ColumnSpacing="20" RowSpacing="6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource SettingsCardStyle}">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="Discovered apps" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+                    <TextBlock Text="Other apps that play media through Windows are listed here the first time they play something. They stay hidden from Discord until you check them."
+                               Style="{StaticResource CaptionTextBlockStyle}"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               TextWrapping="Wrap"/>
+                    <TextBlock x:Name="DiscoveredSourcesEmptyText"
+                               Text="No other media apps have played anything yet."
+                               Style="{StaticResource SubtleCaptionTextStyle}"/>
+                    <!-- Rows are generated from the discovered list in code-behind. -->
+                    <StackPanel x:Name="DiscoveredSourcesPanel" Spacing="8"/>
                 </StackPanel>
             </Border>
         </StackPanel>

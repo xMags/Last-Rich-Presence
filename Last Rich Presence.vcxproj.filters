@@ -25,6 +25,9 @@
     <Filter Include="src\core\media">
       <UniqueIdentifier>{7c162a4d-1dd5-5e70-bf0c-e35143b3d67a}</UniqueIdentifier>
     </Filter>
+    <Filter Include="src\core\settings">
+      <UniqueIdentifier>{ecab0016-386c-5090-a241-fe3a624e270e}</UniqueIdentifier>
+    </Filter>
     <Filter Include="src\ui">
       <UniqueIdentifier>{7e969e11-4d4c-56cf-a3db-82e463f58ffb}</UniqueIdentifier>
     </Filter>
@@ -171,6 +174,21 @@
     <ClInclude Include="src\core\PresenceManager.h">
       <Filter>src\core</Filter>
     </ClInclude>
+    <ClInclude Include="src\core\settings\SettingsJsonCodec.h">
+      <Filter>src\core\settings</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\media\MediaLaneController.h">
+      <Filter>src\core\media</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\media\MediaSessionArbiter.h">
+      <Filter>src\core\media</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\media\MediaSourcePolicy.h">
+      <Filter>src\core\media</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\media\MediaSourceCatalog.h">
+      <Filter>src\core\media</Filter>
+    </ClInclude>
     <ClInclude Include="src\core\media\BrowserHintPipeServer.h">
       <Filter>src\core\media</Filter>
     </ClInclude>
@@ -253,6 +271,21 @@
     </ClCompile>
     <ClCompile Include="src\core\PresenceManager.cpp">
       <Filter>src\core</Filter>
+    </ClCompile>
+    <ClCompile Include="src\core\settings\SettingsJsonCodec.cpp">
+      <Filter>src\core\settings</Filter>
+    </ClCompile>
+    <ClCompile Include="src\core\media\MediaLaneController.cpp">
+      <Filter>src\core\media</Filter>
+    </ClCompile>
+    <ClCompile Include="src\core\media\MediaSessionArbiter.cpp">
+      <Filter>src\core\media</Filter>
+    </ClCompile>
+    <ClCompile Include="src\core\media\MediaSourcePolicy.cpp">
+      <Filter>src\core\media</Filter>
+    </ClCompile>
+    <ClCompile Include="src\core\media\MediaSourceCatalog.cpp">
+      <Filter>src\core\media</Filter>
     </ClCompile>
     <ClCompile Include="src\core\media\BrowserHintPipeServer.cpp">
       <Filter>src\core\media</Filter>

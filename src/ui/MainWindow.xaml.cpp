@@ -10,7 +10,8 @@
 #include "WindowTrayController.h"
 #include "media/BrowserHintMerger.h"
 #include "media/BrowserHintParser.h"
-#include "media/MediaPrivacyFilter.h"
+#include "media/MediaSessionArbiter.h"
+#include "settings/SettingsJsonCodec.h"
 #if __has_include("MainWindow.g.cpp")
 #include "MainWindow.g.cpp"
 #endif
@@ -380,33 +381,6 @@ namespace
         return message;
     }
 
-    lrp::settings::ImportedSettingMap BuildImportedSettingsMap(const JsonObject& root)
-    {
-        lrp::settings::ImportedSettingMap values;
-        for (const auto& pair : root)
-        {
-            const auto key = std::wstring(pair.Key().c_str());
-            const auto value = pair.Value();
-            switch (value.ValueType())
-            {
-            case JsonValueType::Boolean:
-                values[key] = value.GetBoolean();
-                break;
-            case JsonValueType::Number:
-                values[key] = value.GetNumber();
-                break;
-            case JsonValueType::String:
-                values[key] = std::wstring(value.GetString().c_str());
-                break;
-            default:
-                values[key] = std::monostate{};
-                break;
-            }
-        }
-
-        return values;
-    }
-
     std::wstring BuildProductiveLaneSignature(
         const ProductiveActivityInfo& info,
         const ProductivePresenceOptions& options)
@@ -674,19 +648,14 @@ namespace
         if (info.title.empty())
             return L"Detected via --";
 
-        auto reason = ToLowerCopy(info.detectionReason);
-        auto merge = ToLowerCopy(mergeState);
+        if (mergeState == L"extension-applied" || mergeState == L"extension-synthesized")
+        {
+            if (info.detectionReason.find(L"timeline-fallback:detector") != std::wstring::npos)
+                return L"Detected via Browser extension + Windows timeline";
+            return L"Detected via Browser extension";
+        }
 
-        if (merge == L"extension-applied" || merge == L"extension-synthesized")
-            return L"Detected via Browser hint";
-        if (merge == L"extension-pending")
-            return L"Detected via Merged";
-        if (reason.find(L"timeline-fallback:detector") != std::wstring::npos)
-            return L"Detected via Merged";
-        if (reason.find(L"extension:") != std::wstring::npos)
-            return L"Detected via Browser hint";
-
-        return L"Detected via Windows session";
+        return L"Detected via Windows media session";
     }
 
     void AnimateOpacityPulse(UIElement const& element, double fromOpacity = 0.9, int durationMs = MotionTokens::StandardMs)
@@ -1016,6 +985,22 @@ namespace winrt::Last_Rich_Presence::implementation
         m_presence->SetShowAlbumArt(m_settings.media.showAlbumArt);
     }
 
+    void MainWindow::ApplyMediaLaneSettings()
+    {
+        m_mediaLane.SetPreferences(m_settings.media.sources);
+
+        lrp::media::PrivacyFilterOptions privacy;
+        privacy.sensitiveKeywordFilter = m_settings.media.sensitiveKeywordFilter;
+        privacy.blockedTerms = ParseBlockedTerms(m_settings.media.blockedAppSiteTermsRaw);
+        m_mediaLane.SetPrivacyOptions(std::move(privacy));
+    }
+
+    void MainWindow::ReevaluateMedia()
+    {
+        if (m_enabled && !m_isShuttingDown)
+            m_mediaLane.Reevaluate();
+    }
+
     void MainWindow::SyncShellSettingsFromControls()
     {
         m_closeToTrayOnClose = m_settings.behavior.closeToTrayOnClose;
@@ -1023,10 +1008,7 @@ namespace winrt::Last_Rich_Presence::implementation
         m_startMinimizedToTray = m_settings.behavior.startMinimizedToTray;
         m_trayLeftClickToggles = m_settings.behavior.trayLeftClickToggles;
         m_showDefaultIdleStatus = m_settings.media.showDefaultIdleStatus;
-        m_sensitiveKeywordFilter = m_settings.media.sensitiveKeywordFilter;
-        m_strictBrowserPrivacy = m_settings.media.strictBrowserPrivacy;
         m_suppressBrowserAlbumArt = m_settings.media.suppressBrowserAlbumArt;
-        m_blockedAppSiteTermsRaw = m_settings.media.blockedAppSiteTermsRaw;
         m_themeMode = m_settings.behavior.themeMode;
         m_mediaActivityTypeOverride = m_settings.media.activityTypeOverride;
         m_creativeActivityTypeOverride = m_settings.creative.activityTypeOverride;
@@ -1064,6 +1046,14 @@ namespace winrt::Last_Rich_Presence::implementation
         state.positionText = hstring(FormatTime(positionSeconds));
         state.durationText = hstring(FormatTime(durationSeconds));
         state.playbackStateText = !state.hasMedia ? hstring(L"Idle") : hstring(info.isPlaying ? L"Playing" : L"Paused");
+        if (!state.hasMedia)
+        {
+            const auto& decision = m_mediaLane.LastDecision();
+            if (!m_enabled)
+                state.emptyStateDetail = L"Rich Presence is turned off";
+            else if (decision.verdict != lrp::media::MediaVerdict::NoSessions && decision.verdict != lrp::media::MediaVerdict::Shown)
+                state.emptyStateDetail = hstring(lrp::media::DescribeMediaDecision(decision));
+        }
         state.showSourceBadge = m_settings.media.showSource && !info.sourceDisplayName.empty();
         state.sourceText = info.sourceDisplayName.empty() ? hstring(L"No source") : hstring(info.sourceDisplayName);
         state.showSourceDebug = state.showSourceBadge && m_settings.media.sourceDebugMode;
@@ -1537,6 +1527,15 @@ namespace winrt::Last_Rich_Presence::implementation
             state.miniStatusText = L"Off";
             state.miniStatusBrushKey = L"TextFillColorSecondaryBrush";
         }
+        else
+        {
+            const auto& decision = m_mediaLane.LastDecision();
+            if (decision.verdict != lrp::media::MediaVerdict::NoSessions && decision.verdict != lrp::media::MediaVerdict::Shown)
+            {
+                state.sourceValue = L"Hidden from Discord";
+                state.sourceSubtext = hstring(lrp::media::DescribeMediaDecision(decision));
+            }
+        }
 
         const auto& rawProductive = m_lastProductiveActivity;
         bool productiveRawActive = rawProductive.active;
@@ -1942,14 +1941,24 @@ namespace winrt::Last_Rich_Presence::implementation
     void MainWindow::RegisterRuntimeCallbacks()
     {
         auto lifetimeToken = m_lifetimeToken;
-        m_mediaDetector->SetCallback([this, lifetimeToken, dispatcher = m_dispatcherQueue](const MediaInfo& info)
+        m_mediaLane.SetDecisionCallback([this](const lrp::media::MediaDecision& decision)
+        {
+            OnMediaDecision(decision);
+        });
+        m_mediaLane.SetPreferencesChangedCallback([this](const lrp::media::MediaSourcePreferences& preferences)
+        {
+            HandleDiscoveredSourcesChanged(preferences);
+        });
+
+        // Runs on a thread-pool thread; the lane controller is UI-thread only.
+        m_mediaDetector->SetCallback([this, lifetimeToken, dispatcher = m_dispatcherQueue](lrp::media::MediaSessionUpdate update)
         {
             if (!dispatcher || !lifetimeToken || !lifetimeToken->load()) return;
-            MediaInfo infoCopy = info;
-            dispatcher.TryEnqueue([this, lifetimeToken, infoCopy]()
+            dispatcher.TryEnqueue([this, lifetimeToken, update = std::move(update)]() mutable
             {
                 if (!lifetimeToken || !lifetimeToken->load()) return;
-                OnMediaChanged(infoCopy);
+                if (m_isShuttingDown || !m_enabled) return;
+                m_mediaLane.UpdateSessions(std::move(update));
             });
         });
 
@@ -2053,9 +2062,7 @@ namespace winrt::Last_Rich_Presence::implementation
             dispatcher.TryEnqueue([this, lifetimeToken]()
             {
                 if (!lifetimeToken || !lifetimeToken->load()) return;
-                if (m_isShuttingDown || !m_enabled || !m_mediaDetector) return;
-
-                OnMediaChanged(m_mediaDetector->GetCurrentMedia());
+                ReevaluateMedia();
             });
             return true;
         });
@@ -2210,9 +2217,11 @@ namespace winrt::Last_Rich_Presence::implementation
 
         lrp::ui::ApplyMusicPageSettings(m_settings, settings);
         SyncMusicSettingsFromControls();
+        ApplyMediaLaneSettings();
         UpdateUI(m_lastMedia);
         RefreshMediaPresenceOutput();
         SaveSettings();
+        ReevaluateMedia();
     }
 
     void MainWindow::HandleProductivitySettingsChanged(lrp::ui::ProductivityPageSettings const& settings)
@@ -2339,14 +2348,14 @@ namespace winrt::Last_Rich_Presence::implementation
         if (m_presence)
         {
             m_presence->SetShowIdleStatus(m_settings.media.showDefaultIdleStatus);
-            m_presence->SetSensitiveKeywordFilter(m_settings.media.sensitiveKeywordFilter);
-            m_presence->SetStrictBrowserPrivacy(m_settings.media.strictBrowserPrivacy);
             m_presence->SetSuppressBrowserAlbumArt(m_settings.media.suppressBrowserAlbumArt);
         }
 
+        ApplyMediaLaneSettings();
         ApplyThemeMode();
         ApplyActivityTypeOverrides();
         RefreshMediaPresenceOutput();
+        ReevaluateMedia();
         SyncProductiveRpcOutput();
         RefreshCreativePreviewFromCurrentState();
 
@@ -2378,13 +2387,35 @@ namespace winrt::Last_Rich_Presence::implementation
         SyncShellSettingsFromControls();
         SettingsPageControlImpl()->ApplySettings(lrp::ui::BuildSettingsPageSettings(m_settings));
 
-        if (m_presence)
-            m_presence->SetBlockedAppSiteTerms(ParseBlockedTerms(m_blockedAppSiteTermsRaw));
-
+        ApplyMediaLaneSettings();
         SaveSettings();
+        ReevaluateMedia();
+    }
 
-        if (m_enabled && m_mediaDetector)
-            OnMediaChanged(m_mediaDetector->GetCurrentMedia());
+    void MainWindow::HandleForgetDiscoveredSource(std::wstring const& key)
+    {
+        if (!lrp::media::ForgetDiscoveredSource(m_settings.media.sources, key))
+            return;
+
+        ApplyMediaLaneSettings();
+        MusicPageControlImpl()->ApplySettings(lrp::ui::BuildMusicPageSettings(m_settings));
+        SaveSettings();
+        AppendDiagnosticLog(L"INFO", L"media", L"Forgot discovered app " + key);
+        ReevaluateMedia();
+    }
+
+    void MainWindow::HandleDiscoveredSourcesChanged(const lrp::media::MediaSourcePreferences& preferences)
+    {
+        // Only additions arrive here; the user's own toggles go through the Music page.
+        for (const auto& source : preferences.discovered)
+        {
+            if (!lrp::media::FindDiscoveredSource(m_settings.media.sources, source.key))
+                AppendDiagnosticLog(L"INFO", L"media", L"Discovered media app " + source.displayName + L" (" + source.appUserModelId + L"); hidden until enabled");
+        }
+
+        m_settings.media.sources = preferences;
+        MusicPageControlImpl()->ApplySettings(lrp::ui::BuildMusicPageSettings(m_settings));
+        SaveSettings();
     }
 
     void MainWindow::ApplyLaunchOnStartupState(bool enabled, bool userInitiated, bool persistSettings)
@@ -2981,6 +3012,7 @@ namespace winrt::Last_Rich_Presence::implementation
         {
             if (m_mediaDetector)
                 m_mediaDetector->Stop();
+            m_mediaLane.Reset();
             if (m_presence)
                 m_presence->ClearPresence();
             m_lastPresencePushPlaying = false;
@@ -3378,9 +3410,11 @@ namespace winrt::Last_Rich_Presence::implementation
     {
         try
         {
-            auto payload = BuildSettingsSnapshotJson();
+            auto payload = lrp::settings::SerializeSettingsJson(BuildPersistedSettingsSnapshot(), BuildUtcTimestampString());
 
-            auto basePath = std::filesystem::path(std::wstring(Windows::Storage::ApplicationData::Current().LocalFolder().Path()));
+            auto basePath = lrp::settings::GetAppDataDirectory();
+            if (basePath.empty())
+                throw std::runtime_error("no-app-data-directory");
             auto outputPath = basePath / kSettingsExportFileName;
 
             auto payloadUtf8 = winrt::to_string(winrt::hstring(payload));
@@ -3403,27 +3437,27 @@ namespace winrt::Last_Rich_Presence::implementation
     {
         try
         {
-            auto basePath = std::filesystem::path(std::wstring(Windows::Storage::ApplicationData::Current().LocalFolder().Path()));
+            auto basePath = lrp::settings::GetAppDataDirectory();
             auto inputPath = basePath / kSettingsExportFileName;
 
-            if (!std::filesystem::exists(inputPath))
+            if (basePath.empty() || !std::filesystem::exists(inputPath))
             {
-                AppendDiagnosticLog(L"WARN", L"settings", L"No settings-export.json found in local app folder");
+                AppendDiagnosticLog(L"WARN", L"settings", L"No settings-export.json found in " + basePath.wstring());
                 return;
             }
 
             std::ifstream in(inputPath, std::ios::in | std::ios::binary);
             std::string payloadUtf8((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
 
-            JsonObject root;
-            if (!JsonObject::TryParse(winrt::to_hstring(payloadUtf8), root))
+            auto imported = lrp::settings::ParseSettingsJson(
+                std::wstring(winrt::to_hstring(payloadUtf8).c_str()),
+                BuildPersistedSettingsSnapshot());
+            if (!imported.parsed)
             {
-                AppendDiagnosticLog(L"WARN", L"settings", L"settings-export.json is not valid JSON");
+                AppendSettingsIssues(L"Import settings", imported.issues);
+                AppendDiagnosticLog(L"WARN", L"settings", L"settings-export.json could not be imported");
                 return;
             }
-            auto imported = lrp::settings::ParseImportedSettings(
-                BuildImportedSettingsMap(root),
-                BuildPersistedSettingsSnapshot());
 
             {
                 BoolValueGuard initializingGuard(m_isInitializing, true);
@@ -3466,7 +3500,9 @@ namespace winrt::Last_Rich_Presence::implementation
         {
             auto payload = BuildDiagnosticsSnapshotJson();
 
-            auto basePath = std::filesystem::path(std::wstring(Windows::Storage::ApplicationData::Current().LocalFolder().Path()));
+            auto basePath = lrp::settings::GetAppDataDirectory();
+            if (basePath.empty())
+                throw std::runtime_error("no-app-data-directory");
             auto fileName = std::wstring(L"diagnostics-") + BuildUtcTimestampString() + L".json";
             auto outputPath = basePath / fileName;
 
@@ -3640,44 +3676,33 @@ namespace winrt::Last_Rich_Presence::implementation
         AppendDiagnosticLog(L"INFO", L"bridge", L"Browser native-host transport stopped");
     }
 
-    void MainWindow::OnMediaChanged(const MediaInfo& info)
+    void MainWindow::OnMediaDecision(const lrp::media::MediaDecision& decision)
     {
         if (!m_enabled || m_isShuttingDown) return;
 
-        const auto clock = lrp::media::MergeClock::Now();
-        const auto hints = m_hintStore.Snapshot(clock.steadyNow);
-        auto merge = lrp::media::ResolveMergePolicy(info, hints, clock);
+        const MediaInfo media = decision.media.value_or(MediaInfo{});
+        m_lastMergeState = lrp::media::MergeModeToText(decision.mode);
 
-        const auto freshHint = hints.FreshHint();
-        const bool messengerHint = freshHint && lrp::media::IsBlockedMessengerHint(*freshHint);
-        if (lrp::media::IsBlockedMessengerMedia(info) || lrp::media::IsBlockedMessengerMedia(merge.media) || messengerHint)
+        auto logKey = m_lastMergeState + L"|" + lrp::media::MediaVerdictToText(decision.verdict) + L"|" + decision.subject;
+        if (logKey != m_lastMediaDecisionLogKey)
         {
-            merge.media = {};
-            merge.mode = lrp::media::MergeMode::NoMedia;
+            m_lastMediaDecisionLogKey = std::move(logKey);
+
+            std::wstring message = L"mode=" + m_lastMergeState + L", verdict=" + lrp::media::MediaVerdictToText(decision.verdict);
+            if (!decision.subject.empty())
+                message += L", source=" + decision.subject;
+            if (!media.detectionReason.empty())
+                message += L", rule=" + media.detectionReason;
+            message += L", sessions=" + std::to_wstring(m_mediaLane.Sessions().size());
+            if (decision.mode == lrp::media::MergeMode::NoMedia)
+                message += L", bridge=" + BuildBridgeStateSummary(m_hintStore.Snapshot(std::chrono::steady_clock::now()));
+            AppendDiagnosticLog(L"INFO", L"media", message);
         }
 
-        lrp::media::ApplyTimelineDriftFallback(merge, info, hints, clock);
-        lrp::media::ApplyPendingTimelineContinuity(merge, m_lastMedia, clock);
-
-        std::wstring modeText = lrp::media::MergeModeToText(merge.mode);
-        if (m_lastMergeState != modeText)
-        {
-            m_lastMergeState = modeText;
-
-            std::wstring message = L"mode=" + modeText;
-            if (!merge.media.sourceDisplayName.empty())
-                message += L", source=" + merge.media.sourceDisplayName;
-            if (!merge.media.detectionReason.empty())
-                message += L", rule=" + merge.media.detectionReason;
-            if (merge.mode == lrp::media::MergeMode::NoMedia)
-                message += L", bridge=" + BuildBridgeStateSummary(hints);
-            AppendDiagnosticLog(L"INFO", L"merge", message);
-        }
-
-        UpdateUI(merge.media);
-        m_presence->UpdateMedia(merge.media);
+        UpdateUI(media);
+        m_presence->UpdateMedia(media);
         m_lastPresencePushAt = std::chrono::steady_clock::now();
-        m_lastPresencePushPlaying = !merge.media.title.empty() && merge.media.isPlaying;
+        m_lastPresencePushPlaying = !media.title.empty() && media.isPlaying;
     }
 
     void MainWindow::OnCreativeActivityChanged(const CreativeActivityInfo& info)
@@ -4204,6 +4229,16 @@ namespace winrt::Last_Rich_Presence::implementation
         root.Insert(L"generatedAtUtc", JsonValue::CreateStringValue(BuildUtcTimestampString()));
         root.Insert(L"mergeState", JsonValue::CreateStringValue(m_lastMergeState));
 
+        {
+            const auto& decision = m_mediaLane.LastDecision();
+            JsonObject mediaDecision;
+            mediaDecision.Insert(L"verdict", JsonValue::CreateStringValue(lrp::media::MediaVerdictToText(decision.verdict)));
+            mediaDecision.Insert(L"subject", JsonValue::CreateStringValue(decision.subject));
+            mediaDecision.Insert(L"description", JsonValue::CreateStringValue(lrp::media::DescribeMediaDecision(decision)));
+            mediaDecision.Insert(L"sessionCount", JsonValue::CreateNumberValue(static_cast<double>(m_mediaLane.Sessions().size())));
+            root.Insert(L"mediaDecision", mediaDecision);
+        }
+
         JsonObject media;
         media.Insert(L"title", JsonValue::CreateStringValue(m_lastMedia.title));
         media.Insert(L"artist", JsonValue::CreateStringValue(m_lastMedia.artist));
@@ -4275,80 +4310,6 @@ namespace winrt::Last_Rich_Presence::implementation
         for (const auto& line : m_diagnosticLog.Lines())
             lines.Append(JsonValue::CreateStringValue(line));
         root.Insert(L"logs", lines);
-
-        auto json = root.Stringify();
-        return std::wstring(json.c_str());
-    }
-
-    std::wstring MainWindow::BuildSettingsSnapshotJson()
-    {
-        auto settings = BuildPersistedSettingsSnapshot();
-
-        JsonObject root;
-        root.Insert(L"schemaVersion", JsonValue::CreateNumberValue(2));
-        root.Insert(L"generatedAtUtc", JsonValue::CreateStringValue(BuildUtcTimestampString()));
-
-        root.Insert(L"ShowTimestamps", JsonValue::CreateBooleanValue(settings.media.showTimestamps));
-        root.Insert(L"ShowSourceApp", JsonValue::CreateBooleanValue(settings.media.showSource));
-        root.Insert(L"SourceDebugMode", JsonValue::CreateBooleanValue(settings.media.sourceDebugMode));
-        root.Insert(L"ShowPaused", JsonValue::CreateBooleanValue(settings.media.showPaused));
-        root.Insert(L"ShowAlbumArt", JsonValue::CreateBooleanValue(settings.media.showAlbumArt));
-        root.Insert(L"ShowDefaultIdleStatus", JsonValue::CreateBooleanValue(settings.media.showDefaultIdleStatus));
-
-        root.Insert(L"RichPresenceEnabled", JsonValue::CreateBooleanValue(settings.behavior.richPresenceEnabled));
-        root.Insert(L"CloseToTrayOnClose", JsonValue::CreateBooleanValue(settings.behavior.closeToTrayOnClose));
-        root.Insert(L"LaunchOnStartup", JsonValue::CreateBooleanValue(settings.behavior.launchOnStartup));
-        root.Insert(L"StartMinimizedToTray", JsonValue::CreateBooleanValue(settings.behavior.startMinimizedToTray));
-        root.Insert(L"TrayLeftClickToggles", JsonValue::CreateBooleanValue(settings.behavior.trayLeftClickToggles));
-
-        root.Insert(L"SensitiveKeywordFilter", JsonValue::CreateBooleanValue(settings.media.sensitiveKeywordFilter));
-        root.Insert(L"StrictBrowserPrivacy", JsonValue::CreateBooleanValue(settings.media.strictBrowserPrivacy));
-        root.Insert(L"SuppressBrowserAlbumArt", JsonValue::CreateBooleanValue(settings.media.suppressBrowserAlbumArt));
-        root.Insert(L"ThemeMode", JsonValue::CreateStringValue(ToSettingString(settings.behavior.themeMode)));
-        root.Insert(L"BlockedAppSiteTerms", JsonValue::CreateStringValue(settings.media.blockedAppSiteTermsRaw));
-        root.Insert(L"MediaActivityType", JsonValue::CreateStringValue(ToSettingStringActivityTypeOverride(settings.media.activityTypeOverride)));
-        root.Insert(L"CreativeActivityType", JsonValue::CreateStringValue(ToSettingStringActivityTypeOverride(settings.creative.activityTypeOverride)));
-        root.Insert(L"ProductiveActivityType", JsonValue::CreateStringValue(ToSettingStringActivityTypeOverride(settings.productive.activityTypeOverride)));
-
-        root.Insert(L"ProductiveEnabled", JsonValue::CreateBooleanValue(settings.productive.enabled));
-        root.Insert(L"ProductiveDetectionMode", JsonValue::CreateStringValue(ToSettingString(settings.productive.detectionMode)));
-        root.Insert(L"ProductiveShowProjectName", JsonValue::CreateBooleanValue(settings.productive.showProjectName));
-        root.Insert(L"ProductiveAppWordEnabled", JsonValue::CreateBooleanValue(settings.productive.wordEnabled));
-        root.Insert(L"ProductiveAppExcelEnabled", JsonValue::CreateBooleanValue(settings.productive.excelEnabled));
-        root.Insert(L"ProductiveAppPowerPointEnabled", JsonValue::CreateBooleanValue(settings.productive.powerPointEnabled));
-        root.Insert(L"ProductiveAppOneNoteEnabled", JsonValue::CreateBooleanValue(settings.productive.oneNoteEnabled));
-        root.Insert(L"ProductiveAppAccessEnabled", JsonValue::CreateBooleanValue(settings.productive.accessEnabled));
-        root.Insert(L"ProductiveAppPublisherEnabled", JsonValue::CreateBooleanValue(settings.productive.publisherEnabled));
-        root.Insert(L"ProductiveAppVisioEnabled", JsonValue::CreateBooleanValue(settings.productive.visioEnabled));
-        root.Insert(L"ProductiveAppProjectEnabled", JsonValue::CreateBooleanValue(settings.productive.projectEnabled));
-        root.Insert(L"ProductiveAppCodexEnabled", JsonValue::CreateBooleanValue(settings.productive.codexEnabled));
-        root.Insert(L"CreativeEnabled", JsonValue::CreateBooleanValue(settings.creative.enabled));
-        root.Insert(L"CreativePriority", JsonValue::CreateStringValue(ToSettingString(settings.creative.priority)));
-        root.Insert(L"CreativeDetectionMode", JsonValue::CreateStringValue(ToSettingString(settings.creative.detectionMode)));
-        root.Insert(L"CreativeShowProjectName", JsonValue::CreateBooleanValue(settings.creative.showProjectName));
-        root.Insert(L"CreativeShowWindowTitle", JsonValue::CreateBooleanValue(settings.creative.showWindowTitle));
-        root.Insert(L"CreativeAppPhotoshopEnabled", JsonValue::CreateBooleanValue(settings.creative.photoshopEnabled));
-        root.Insert(L"CreativeAppIllustratorEnabled", JsonValue::CreateBooleanValue(settings.creative.illustratorEnabled));
-        root.Insert(L"CreativeAppPremiereEnabled", JsonValue::CreateBooleanValue(settings.creative.premiereEnabled));
-        root.Insert(L"CreativeAppAfterEffectsEnabled", JsonValue::CreateBooleanValue(settings.creative.afterEffectsEnabled));
-        root.Insert(L"CreativeAppInDesignEnabled", JsonValue::CreateBooleanValue(settings.creative.inDesignEnabled));
-        root.Insert(L"CreativeAppAuditionEnabled", JsonValue::CreateBooleanValue(settings.creative.auditionEnabled));
-        root.Insert(L"CreativeAppMediaEncoderEnabled", JsonValue::CreateBooleanValue(settings.creative.mediaEncoderEnabled));
-        root.Insert(L"CreativeAppLightroomEnabled", JsonValue::CreateBooleanValue(settings.creative.lightroomEnabled));
-        root.Insert(L"CreativeAppLightroomClassicEnabled", JsonValue::CreateBooleanValue(settings.creative.lightroomClassicEnabled));
-        root.Insert(L"CreativeAppInCopyEnabled", JsonValue::CreateBooleanValue(settings.creative.inCopyEnabled));
-        root.Insert(L"CreativeAppDreamweaverEnabled", JsonValue::CreateBooleanValue(settings.creative.dreamweaverEnabled));
-        root.Insert(L"CreativeAppAnimateEnabled", JsonValue::CreateBooleanValue(settings.creative.animateEnabled));
-        root.Insert(L"CreativeAppXdEnabled", JsonValue::CreateBooleanValue(settings.creative.xdEnabled));
-        root.Insert(L"CreativeAppBridgeEnabled", JsonValue::CreateBooleanValue(settings.creative.bridgeEnabled));
-        root.Insert(L"CreativeAppCharacterAnimatorEnabled", JsonValue::CreateBooleanValue(settings.creative.characterAnimatorEnabled));
-        root.Insert(L"CreativeAppFrescoEnabled", JsonValue::CreateBooleanValue(settings.creative.frescoEnabled));
-        root.Insert(L"CreativeAppDimensionEnabled", JsonValue::CreateBooleanValue(settings.creative.dimensionEnabled));
-        root.Insert(L"CreativeAppSubstanceEnabled", JsonValue::CreateBooleanValue(settings.creative.substanceEnabled));
-        root.Insert(L"CreativeAppAcrobatEnabled", JsonValue::CreateBooleanValue(settings.creative.acrobatEnabled));
-        root.Insert(L"CreativeAppOtherAdobeEnabled", JsonValue::CreateBooleanValue(settings.creative.otherAdobeEnabled));
-        root.Insert(L"CreativePrivacyMode", JsonValue::CreateStringValue(ToSettingString(settings.creative.privacyMode)));
-        root.Insert(L"CreativeIdleBehavior", JsonValue::CreateStringValue(ToSettingString(settings.creative.idleBehavior)));
 
         auto json = root.Stringify();
         return std::wstring(json.c_str());
@@ -4707,11 +4668,10 @@ namespace winrt::Last_Rich_Presence::implementation
             m_presence->SetShowPaused(m_settings.media.showPaused);
             m_presence->SetShowAlbumArt(m_settings.media.showAlbumArt);
             m_presence->SetShowIdleStatus(m_settings.media.showDefaultIdleStatus);
-            m_presence->SetSensitiveKeywordFilter(m_settings.media.sensitiveKeywordFilter);
-            m_presence->SetStrictBrowserPrivacy(m_settings.media.strictBrowserPrivacy);
             m_presence->SetSuppressBrowserAlbumArt(m_settings.media.suppressBrowserAlbumArt);
-            m_presence->SetBlockedAppSiteTerms(ParseBlockedTerms(m_blockedAppSiteTermsRaw));
         }
+
+        ApplyMediaLaneSettings();
 
         ApplyThemeMode();
         ApplyActivityTypeOverrides();
@@ -4736,6 +4696,12 @@ namespace winrt::Last_Rich_Presence::implementation
         RefreshCreativePreviewFromCurrentState();
         UpdateUI(m_lastMedia);
         AppendSettingsIssues(L"Load settings", loadResult.issues);
+
+        if (loadResult.migratedFromLegacyStore)
+        {
+            SaveSettings();
+            AppendDiagnosticLog(L"INFO", L"settings", L"Moved settings from the previous version's store to settings.json");
+        }
     }
 
     lrp::settings::SettingsSaveResult MainWindow::SaveSettings()

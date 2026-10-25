@@ -16,6 +16,7 @@
 #include "WindowTrayController.h"
 #include "media/BrowserHintPipeServer.h"
 #include "media/BrowserHintStore.h"
+#include "media/MediaLaneController.h"
 #include "HomePageControl.xaml.h"
 #include "MusicPageControl.xaml.h"
 #include "ProductivityPageControl.xaml.h"
@@ -71,6 +72,10 @@ namespace winrt::Last_Rich_Presence::implementation
         void HandleCreativeDeselectAll();
         void HandleSettingsPageSettingsChanged(lrp::ui::SettingsPageSettings const& settings);
         void HandleApplyBlockedTerms(winrt::hstring const& blockedTermsRaw);
+        void HandleForgetDiscoveredSource(std::wstring const& key);
+        void HandleDiscoveredSourcesChanged(const lrp::media::MediaSourcePreferences& preferences);
+        void ApplyMediaLaneSettings();
+        void ReevaluateMedia();
         void InitializeRuntimeComponents();
         void InitializeWindowChromeAndTray();
         void ApplyInitialSettingsAndVisibility();
@@ -91,7 +96,7 @@ namespace winrt::Last_Rich_Presence::implementation
         void ToggleWindowVisibilityFromTray();
         void ApplyLaunchOnStartupState(bool enabled, bool userInitiated, bool persistSettings = true);
         void HandleTrayMenuCommand(lrp::ui::TrayMenuCommand command);
-        void OnMediaChanged(const MediaInfo& info);
+        void OnMediaDecision(const lrp::media::MediaDecision& decision);
         void OnProductiveActivityChanged(const ProductiveActivityInfo& info);
         void OnCreativeActivityChanged(const CreativeActivityInfo& info);
         void UpdateUI(const MediaInfo& info);
@@ -131,7 +136,6 @@ namespace winrt::Last_Rich_Presence::implementation
         void AppendDiagnosticLog(const std::wstring& level, const std::wstring& component, const std::wstring& message);
         void RefreshDiagnosticsPanel();
         std::wstring BuildDiagnosticsSnapshotJson() const;
-        std::wstring BuildSettingsSnapshotJson();
         lrp::settings::PersistedSettings BuildPersistedSettingsSnapshot();
         void ApplyPersistedSettingsSnapshot(const lrp::settings::PersistedSettings& settings);
         void AppendSettingsIssues(const std::wstring& operation, const std::vector<lrp::settings::SettingsIssue>& issues);
@@ -147,6 +151,8 @@ namespace winrt::Last_Rich_Presence::implementation
         // store) is destroyed first.
         lrp::media::BrowserHintStore m_hintStore;
         lrp::media::BrowserHintPipeServer m_hintPipeServer;
+        // Reads m_hintStore, so it must be declared after it.
+        lrp::media::MediaLaneController m_mediaLane{ m_hintStore };
         std::shared_ptr<MediaDetector> m_mediaDetector;
         std::shared_ptr<PresenceManager> m_presence;
         std::shared_ptr<ProductiveDetector> m_productiveDetector;
@@ -186,8 +192,6 @@ namespace winrt::Last_Rich_Presence::implementation
         bool m_launchOnStartup{false};
         bool m_startMinimizedToTray{false};
         bool m_trayLeftClickToggles{true};
-        bool m_sensitiveKeywordFilter{true};
-        bool m_strictBrowserPrivacy{false};
         bool m_suppressBrowserAlbumArt{false};
         bool m_showDefaultIdleStatus{true};
         int m_mediaActivityTypeOverride{-1};
@@ -235,12 +239,12 @@ namespace winrt::Last_Rich_Presence::implementation
         bool m_creativeOtherAdobeEnabled{true};
         CreativePrivacyMode m_creativePrivacyMode{CreativePrivacyMode::Normal};
         CreativeIdleBehavior m_creativeIdleBehavior{CreativeIdleBehavior::HoldLast5Seconds};
-        std::wstring m_blockedAppSiteTermsRaw;
         std::chrono::steady_clock::time_point m_lastCreativeActiveSeenAt{};
         lrp::settings::PersistedSettings m_settings{};
         lrp::ui::WindowTrayController m_trayController;
         lrp::DiagnosticsLog m_diagnosticLog;
         std::wstring m_lastMergeState;
+        std::wstring m_lastMediaDecisionLogKey;
         std::wstring m_lastUiTrackKey;
         std::wstring m_lastUiSourceKey;
         lrp::ui::AppPage m_activePage{lrp::ui::AppPage::Home};

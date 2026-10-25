@@ -214,7 +214,7 @@
                         </Grid.ColumnDefinitions>
                         <StackPanel VerticalAlignment="Center">
                             <TextBlock Text="Sensitive keyword filter" Style="{StaticResource BodyStrongTextBlockStyle}"/>
-                            <TextBlock Text="Hide known adult/NSFW content from Discord"
+                            <TextBlock Text="Hide media that matches known adult/NSFW keywords, even from allowed sources"
                                        Style="{StaticResource CaptionTextBlockStyle}"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                         </StackPanel>
@@ -223,23 +223,6 @@
                                       VerticalAlignment="Center"/>
                     </Grid>
 
-                    <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}"/>
-
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <StackPanel VerticalAlignment="Center">
-                            <TextBlock Text="Strict unknown-browser privacy" Style="{StaticResource BodyStrongTextBlockStyle}"/>
-                            <TextBlock Text="Treat unknown browser sessions as private media"
-                                       Style="{StaticResource CaptionTextBlockStyle}"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                        </StackPanel>
-                        <ToggleSwitch Grid.Column="1" x:Name="StrictBrowserPrivacyToggle" IsOn="False"
-                                      Toggled="OnSettingsToggleChanged"
-                                      VerticalAlignment="Center"/>
-                    </Grid>
 
                     <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}"/>
 
@@ -263,7 +246,7 @@
 
                     <StackPanel Spacing="6">
                         <TextBlock Text="Blocked apps/sites list" Style="{StaticResource BodyStrongTextBlockStyle}"/>
-                        <TextBlock Text="Comma, semicolon, or newline separated terms (e.g. chrome.exe, youtube.com). Any match is hidden as private media."
+                        <TextBlock Text="Comma, semicolon, or newline separated terms matched against title, artist, album, and source (e.g. podcast, lofi). Any match is hidden from Discord, even from allowed sources."
                                    Style="{StaticResource CaptionTextBlockStyle}"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                    TextWrapping="Wrap"/>
@@ -277,7 +260,7 @@
                                      TextWrapping="Wrap"
                                      MinHeight="74"
                                      TextChanged="OnBlockedTermsTextChanged"
-                                     PlaceholderText="spotify.exe, youtube.com, twitch"/>
+                                     PlaceholderText="podcast, audiobook, lofi"/>
                             <Button Grid.Column="1" Content="Apply"
                                     Margin="8,0,0,0"
                                     VerticalAlignment="Bottom"

@@ -8,8 +8,29 @@
 
 namespace lrp::media
 {
-    // Messaging apps (and their web clients) surface voice notes and calls as media
-    // sessions; those must never reach Discord regardless of other settings.
+    // Second layer behind the source allowlist: even an allowed source is hidden when
+    // its content matches one of these rules.
+    enum class PrivacyVerdict
+    {
+        Visible,
+        MessengerBlocked,  // messaging apps (voice notes, calls) never reach Discord
+        BlockedTerm,       // matches a user-entered blocked app/site term
+        SensitiveKeyword   // matches the built-in adult/NSFW keyword list
+    };
+
+    struct PrivacyFilterOptions
+    {
+        bool sensitiveKeywordFilter{ true };
+        std::vector<std::wstring> blockedTerms;
+
+        bool operator==(const PrivacyFilterOptions&) const = default;
+    };
+
+    [[nodiscard]] PrivacyVerdict EvaluatePrivacy(
+        const MediaInfo& media,
+        const BrowserHint* boundHint,
+        const PrivacyFilterOptions& options);
+
     [[nodiscard]] bool IsBlockedMessengerMedia(const MediaInfo& info);
     [[nodiscard]] bool IsBlockedMessengerHint(const BrowserHint& hint);
 
@@ -21,11 +42,4 @@ namespace lrp::media
 
     // Built-in adult/NSFW keyword list matched against a lowercased blob.
     [[nodiscard]] bool ContainsSensitiveKeyword(const std::wstring& lowerBlob);
-
-    // Source app or display name looks like a web browser.
-    [[nodiscard]] bool IsBrowserContext(const MediaInfo& info);
-
-    // Keyword filter plus the unknown-browser heuristic (strict mode hides every
-    // browser session that is not a known service or confirmed by the extension).
-    [[nodiscard]] bool IsSensitiveMedia(const MediaInfo& info, bool keywordFilterEnabled, bool strictBrowserPrivacy);
 }

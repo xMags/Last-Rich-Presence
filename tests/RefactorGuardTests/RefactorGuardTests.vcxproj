@@ -159,6 +159,11 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="RefactorGuardTests.cpp" />
+    <ClCompile Include="..\..\src\core\settings\SettingsJsonCodec.cpp" />
+    <ClCompile Include="..\..\src\core\media\MediaLaneController.cpp" />
+    <ClCompile Include="..\..\src\core\media\MediaSessionArbiter.cpp" />
+    <ClCompile Include="..\..\src\core\media\MediaSourcePolicy.cpp" />
+    <ClCompile Include="..\..\src\core\media\MediaSourceCatalog.cpp" />
     <ClCompile Include="MediaTests.cpp" />
     <ClInclude Include="MediaTests.h" />
     <ClInclude Include="TestHarness.h" />
