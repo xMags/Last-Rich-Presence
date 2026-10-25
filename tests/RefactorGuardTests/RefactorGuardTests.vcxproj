@@ -141,6 +141,8 @@
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
+      <!-- C++/WinRT (MediaInfo thumbnails, browser-hint JSON) resolves its imports from windowsapp.lib. -->
+      <AdditionalDependencies>windowsapp.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <GenerateDebugInformation>true</GenerateDebugInformation>
     </Link>
   </ItemDefinitionGroup>
@@ -157,6 +159,13 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="RefactorGuardTests.cpp" />
+    <ClCompile Include="MediaTests.cpp" />
+    <ClInclude Include="MediaTests.h" />
+    <ClInclude Include="TestHarness.h" />
+    <ClCompile Include="..\..\src\core\media\MediaPrivacyFilter.cpp" />
+    <ClCompile Include="..\..\src\core\media\BrowserHintMerger.cpp" />
+    <ClCompile Include="..\..\src\core\media\BrowserHintStore.cpp" />
+    <ClCompile Include="..\..\src\core\media\BrowserHintParser.cpp" />
     <ClCompile Include="..\..\src\core\DiscordRPC.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>

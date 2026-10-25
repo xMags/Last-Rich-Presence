@@ -1,6 +1,8 @@
 #include "pch.h"
 #include "PresenceManager.h"
 
+#include "media/MediaPrivacyFilter.h"
+
 #include <sstream>
 #include <cstdint>
 
@@ -14,148 +16,6 @@ namespace
     int ResolveActivityTypeOrDefault(int overrideType, int fallbackType)
     {
         return IsSupportedActivityType(overrideType) ? overrideType : fallbackType;
-    }
-
-    std::wstring ToLowerCopy(std::wstring value)
-    {
-        for (auto& c : value) c = towlower(c);
-        return value;
-    }
-
-    bool Contains(const std::wstring& haystack, const wchar_t* needle)
-    {
-        return haystack.find(needle) != std::wstring::npos;
-    }
-
-    bool ContainsAnyKeyword(
-        const std::wstring& haystack,
-        std::initializer_list<const wchar_t*> keywords)
-    {
-        for (auto keyword : keywords)
-        {
-            if (haystack.find(keyword) != std::wstring::npos)
-                return true;
-        }
-        return false;
-    }
-
-    bool IsBrowserContext(const MediaInfo& info)
-    {
-        auto sourceName = ToLowerCopy(info.sourceName);
-        auto sourceDisplay = ToLowerCopy(info.sourceDisplayName);
-
-        return
-            Contains(sourceName, L"chrome") ||
-            Contains(sourceName, L"msedge") ||
-            Contains(sourceName, L"edge") ||
-            Contains(sourceName, L"firefox") ||
-            Contains(sourceName, L"brave") ||
-            Contains(sourceName, L"opera") ||
-            Contains(sourceName, L"vivaldi") ||
-            Contains(sourceDisplay, L"chrome") ||
-            Contains(sourceDisplay, L"edge") ||
-            Contains(sourceDisplay, L"firefox") ||
-            Contains(sourceDisplay, L"brave") ||
-            Contains(sourceDisplay, L"opera") ||
-            Contains(sourceDisplay, L"vivaldi") ||
-            Contains(sourceDisplay, L"web player");
-    }
-
-    std::wstring BuildMediaSearchBlob(const MediaInfo& info)
-    {
-        std::wstring blob;
-        blob.reserve(
-            info.title.size() + info.artist.size() + info.albumTitle.size() +
-            info.sourceName.size() + info.sourceDisplayName.size() +
-            info.detectedService.size() + info.detectionReason.size() + 16);
-
-        blob += info.title;
-        blob += L"\n";
-        blob += info.artist;
-        blob += L"\n";
-        blob += info.albumTitle;
-        blob += L"\n";
-        blob += info.sourceName;
-        blob += L"\n";
-        blob += info.sourceDisplayName;
-        blob += L"\n";
-        blob += info.detectedService;
-        blob += L"\n";
-        blob += info.detectionReason;
-
-        return ToLowerCopy(std::move(blob));
-    }
-
-    bool MatchesAnyBlockedTerm(const std::wstring& lowerBlob, const std::vector<std::wstring>& blockedTerms)
-    {
-        for (const auto& rawTerm : blockedTerms)
-        {
-            auto term = ToLowerCopy(rawTerm);
-            if (term.empty())
-                continue;
-
-            if (lowerBlob.find(term) != std::wstring::npos)
-                return true;
-        }
-
-        return false;
-    }
-
-    bool IsTrustedWebService(const MediaInfo& info)
-    {
-        auto detected = ToLowerCopy(info.detectedService);
-        auto display = ToLowerCopy(info.sourceDisplayName);
-        auto service = !detected.empty() ? detected : display;
-
-        return
-            service == L"youtube" ||
-            service == L"youtube music" ||
-            service == L"spotify" ||
-            service == L"apple music" ||
-            service == L"soundcloud" ||
-            service == L"deezer" ||
-            service == L"tidal" ||
-            service == L"bandcamp" ||
-            service == L"mixcloud" ||
-            service == L"twitch" ||
-            service == L"jiosaavn" ||
-            service == L"gaana" ||
-            service == L"wynk music" ||
-            service == L"amazon music";
-    }
-
-    bool IsSensitiveMedia(const MediaInfo& info, bool keywordFilterEnabled, bool strictBrowserPrivacy)
-    {
-        auto lower = BuildMediaSearchBlob(info);
-        bool extensionManaged =
-            lower.find(L"extension:") != std::wstring::npos &&
-            lower.find(L"extension:pending") == std::wstring::npos;
-
-        if (keywordFilterEnabled && ContainsAnyKeyword(lower,
-        {
-            L"pornhub", L"xvideos", L"xnxx", L"xhamster", L"redtube", L"youporn",
-            L"xnxx.com", L"xvideos.com", L"xhamster.com", L"redtube.com", L"youporn.com",
-            L"youporn", L"spankbang", L"tube8", L"beeg", L"tnaflix", L"sunporno",
-            L"eporner", L"hclips", L"drtuber", L"porn.com", L"pornhd", L"youjizz",
-            L"hqporner", L"camsoda", L"chaturbate", L"stripchat", L"cam4", L"myfreecams",
-            L"onlyfans", L"fansly", L"manyvids", L"brazzers", L"bangbros", L"naughtyamerica",
-            L"realitykings", L"mofos", L"evilangel", L"vixen", L"hentai", L"rule34",
-            L"nsfw", L"adult video", L"adult site", L"sex video", L"porn", L"xxx"
-        }))
-        {
-            return true;
-        }
-
-        if (IsBrowserContext(info) && !IsTrustedWebService(info) && !extensionManaged)
-        {
-            if (strictBrowserPrivacy)
-                return true;
-
-            bool likelyRealTrack = !info.title.empty() && (!info.artist.empty() || !info.albumTitle.empty());
-            return !likelyRealTrack;
-        }
-
-        return false;
     }
 }
 
@@ -272,17 +132,17 @@ void PresenceManager::UpdateMedia(const MediaInfo& info)
         std::lock_guard<std::mutex> lock(m_blockedTermsMutex);
         if (!m_blockedAppSiteTerms.empty())
         {
-            auto lower = BuildMediaSearchBlob(info);
-            customBlocked = MatchesAnyBlockedTerm(lower, m_blockedAppSiteTerms);
+            auto lower = lrp::media::BuildMediaSearchBlob(info);
+            customBlocked = lrp::media::MatchesAnyBlockedTerm(lower, m_blockedAppSiteTerms);
         }
     }
 
-    bool sensitive = customBlocked || IsSensitiveMedia(
+    bool sensitive = customBlocked || lrp::media::IsSensitiveMedia(
         info,
         m_sensitiveKeywordFilter.load(),
         m_strictBrowserPrivacy.load());
 
-    bool suppressBrowserArt = m_suppressBrowserAlbumArt.load() && IsBrowserContext(info);
+    bool suppressBrowserArt = m_suppressBrowserAlbumArt.load() && lrp::media::IsBrowserContext(info);
 
     if (sensitive)
     {
@@ -427,12 +287,12 @@ void PresenceManager::BuildAndSendPresence(const MediaInfo& info)
         std::lock_guard<std::mutex> lock(m_blockedTermsMutex);
         if (!m_blockedAppSiteTerms.empty())
         {
-            auto lower = BuildMediaSearchBlob(info);
-            customBlocked = MatchesAnyBlockedTerm(lower, m_blockedAppSiteTerms);
+            auto lower = lrp::media::BuildMediaSearchBlob(info);
+            customBlocked = lrp::media::MatchesAnyBlockedTerm(lower, m_blockedAppSiteTerms);
         }
     }
 
-    bool sensitive = customBlocked || IsSensitiveMedia(
+    bool sensitive = customBlocked || lrp::media::IsSensitiveMedia(
         info,
         m_sensitiveKeywordFilter.load(),
         m_strictBrowserPrivacy.load());
@@ -501,7 +361,7 @@ void PresenceManager::BuildAndSendPresence(const MediaInfo& info)
     presence.largeImageKey = GetPlayerAssetKey(info.sourceDisplayName);
 
     // Album art URL overrides large image
-    if (m_showAlbumArt && !(m_suppressBrowserAlbumArt && IsBrowserContext(info)))
+    if (m_showAlbumArt && !(m_suppressBrowserAlbumArt && lrp::media::IsBrowserContext(info)))
     {
         std::lock_guard lock(m_artMutex);
         if (!m_artUrl.empty())

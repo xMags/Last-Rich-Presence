@@ -1,5 +1,7 @@
 #pragma once
 #include "pch.h"
+#include "media/MediaInfo.h"
+
 #include <string>
 #include <functional>
 #include <atomic>
@@ -9,23 +11,6 @@
 #include <chrono>
 
 namespace GSMTC = winrt::Windows::Media::Control;
-
-struct MediaInfo
-{
-    std::wstring title;
-    std::wstring artist;
-    std::wstring albumTitle;
-    std::wstring sourceName;      // e.g. "Spotify.exe", "chrome.exe"
-    std::wstring sourceDisplayName; // e.g. "Spotify", "YouTube Music"
-    std::wstring detectedService;   // service picked by scoring rules
-    std::wstring detectionReason;   // winning rule id/name
-    int detectionScore = 0;
-    bool isPlaying = false;
-    std::chrono::seconds position{0};
-    std::chrono::seconds duration{0};
-    std::chrono::system_clock::time_point startTime;
-    winrt::Windows::Storage::Streams::IRandomAccessStreamReference thumbnail{nullptr};
-};
 
 class MediaDetector : public std::enable_shared_from_this<MediaDetector>
 {

@@ -8,6 +8,9 @@
 #include "StartupRegistration.h"
 #include "TextUtilities.h"
 #include "WindowTrayController.h"
+#include "media/BrowserHintMerger.h"
+#include "media/BrowserHintParser.h"
+#include "media/MediaPrivacyFilter.h"
 #if __has_include("MainWindow.g.cpp")
 #include "MainWindow.g.cpp"
 #endif
@@ -102,123 +105,17 @@ namespace
     constexpr wchar_t kStartMinimizedArgument[] = L"--start-minimized";
     constexpr int32_t kDefaultWindowWidth = 1230;
     constexpr int32_t kDefaultWindowHeight = 845;
-    constexpr DWORD kBrowserHintPipeReadTimeoutMs = 3500;
-    constexpr DWORD kBrowserHintPipePollIntervalMs = 20;
 
-    struct BrowserHint
+    std::wstring BuildBridgeStateSummary(const lrp::media::BrowserHintSnapshot& hints)
     {
-        std::wstring siteKey;
-        std::wstring pageHost;
-        std::wstring service;
-        std::wstring mediaKind;
-        std::wstring title;
-        std::wstring artist;
-        std::wstring album;
-        std::wstring rule;
-        bool isPlaying{ false };
-        int64_t sequence{ 0 };
-        int positionSeconds{ 0 };
-        int durationSeconds{ 0 };
-        int confidence{ 0 };
-        std::chrono::steady_clock::time_point updatedAt{};
-    };
-
-    struct BrowserHintServerState
-    {
-        std::mutex mutex;
-        std::thread worker;
-        HANDLE stopEvent{ nullptr };
-        bool started{ false };
-        bool binding{ false };
-        bool extensionSeen{ false };
-        std::chrono::steady_clock::time_point extensionSeenAt{};
-        bool hasHint{ false };
-        int64_t lastAcceptedSequence{ -1 };
-        BrowserHint hint{};
-    };
-
-    enum class MergeMode
-    {
-        DetectorOnly,
-        ExtensionApplied,
-        ExtensionSynthesized,
-        ExtensionPending,
-        NoMedia
-    };
-
-    struct MergeResult
-    {
-        MediaInfo media;
-        MergeMode mode{ MergeMode::DetectorOnly };
-        bool extensionConnected{ false };
-        bool hintApplied{ false };
-    };
-
-    BrowserHintServerState& GetHintServerState()
-    {
-        static BrowserHintServerState state;
-        return state;
-    }
-
-    std::mutex& GetHintCallbackMutex()
-    {
-        static std::mutex m;
-        return m;
-    }
-
-    std::function<void()>& GetHintUpdateCallback()
-    {
-        static std::function<void()> cb;
-        return cb;
-    }
-
-    void SetBrowserHintUpdateCallback(std::function<void()> cb)
-    {
-        std::lock_guard<std::mutex> lock(GetHintCallbackMutex());
-        GetHintUpdateCallback() = std::move(cb);
-    }
-
-    void NotifyBrowserHintUpdated()
-    {
-        std::function<void()> cb;
-        {
-            std::lock_guard<std::mutex> lock(GetHintCallbackMutex());
-            cb = GetHintUpdateCallback();
-        }
-
-        if (cb)
-        {
-            try { cb(); } catch (...) {}
-        }
-    }
-
-    bool IsExtensionConnected(BrowserHintServerState const& state)
-    {
-        if (!state.extensionSeen)
-            return false;
-
-        auto age = std::chrono::steady_clock::now() - state.extensionSeenAt;
-        return age <= std::chrono::seconds(45);
-    }
-
-    std::wstring BuildBridgeStateSummary()
-    {
-        auto& state = GetHintServerState();
-        std::lock_guard<std::mutex> lock(state.mutex);
-
-        auto extensionConnected = IsExtensionConnected(state);
-        auto hintAgeMs = int64_t(-1);
-        if (state.hasHint)
-        {
-            auto age = std::chrono::duration_cast<std::chrono::milliseconds>(
-                std::chrono::steady_clock::now() - state.hint.updatedAt).count();
-            hintAgeMs = age;
-        }
+        const auto hintAgeMs = hints.hasFreshHint
+            ? std::chrono::duration_cast<std::chrono::milliseconds>(hints.hintAge).count()
+            : int64_t(-1);
 
         return
-            L"ext=" + std::wstring(extensionConnected ? L"1" : L"0") +
-            L", hasHint=" + std::wstring(state.hasHint ? L"1" : L"0") +
-            L", lastSeq=" + std::to_wstring(state.lastAcceptedSequence) +
+            L"ext=" + std::wstring(hints.extensionConnected ? L"1" : L"0") +
+            L", hasHint=" + std::wstring(hints.hasFreshHint ? L"1" : L"0") +
+            L", lastSeq=" + std::to_wstring(hints.lastAcceptedSequence) +
             L", hintAgeMs=" + std::to_wstring(hintAgeMs);
     }
 
@@ -298,122 +195,6 @@ namespace
     std::vector<std::wstring> ParseBlockedTerms(const std::wstring& raw)
     {
         return lrp::ParseDelimitedTerms(raw);
-    }
-
-    bool TryReadExactPipeBytesWithTimeout(
-        HANDLE pipe,
-        HANDLE stopEvent,
-        void* buffer,
-        size_t bytesToRead,
-        DWORD timeoutMs,
-        std::wstring& errorOut)
-    {
-        auto* destination = static_cast<unsigned char*>(buffer);
-        size_t bytesRemaining = bytesToRead;
-        const auto deadline = GetTickCount64() + timeoutMs;
-
-        while (bytesRemaining > 0)
-        {
-            if (WaitForSingleObject(stopEvent, 0) == WAIT_OBJECT_0)
-            {
-                errorOut = L"server-stopping";
-                return false;
-            }
-
-            DWORD bytesRead = 0;
-            auto chunkSize = static_cast<DWORD>((std::min)(
-                bytesRemaining,
-                static_cast<size_t>((std::numeric_limits<DWORD>::max)())));
-            if (ReadFile(pipe, destination, chunkSize, &bytesRead, nullptr))
-            {
-                if (bytesRead == 0)
-                {
-                    errorOut = L"pipe-client-disconnected";
-                    return false;
-                }
-
-                destination += bytesRead;
-                bytesRemaining -= bytesRead;
-                continue;
-            }
-
-            auto lastError = GetLastError();
-            if (lastError == ERROR_MORE_DATA && bytesRead > 0)
-            {
-                destination += bytesRead;
-                bytesRemaining -= bytesRead;
-                continue;
-            }
-
-            if (lastError == ERROR_NO_DATA)
-            {
-                if (GetTickCount64() >= deadline)
-                {
-                    errorOut = L"pipe-read-timeout";
-                    return false;
-                }
-
-                auto waitResult = WaitForSingleObject(stopEvent, kBrowserHintPipePollIntervalMs);
-                if (waitResult == WAIT_OBJECT_0)
-                {
-                    errorOut = L"server-stopping";
-                    return false;
-                }
-
-                continue;
-            }
-
-            if (lastError == ERROR_BROKEN_PIPE || lastError == ERROR_PIPE_NOT_CONNECTED)
-            {
-                errorOut = L"pipe-client-disconnected";
-                return false;
-            }
-
-            errorOut = L"pipe-read-failed";
-            return false;
-        }
-
-        errorOut.clear();
-        return true;
-    }
-
-    bool TryReadPipePayloadWithTimeout(
-        HANDLE pipe,
-        HANDLE stopEvent,
-        size_t maxBytes,
-        std::string& payloadOut,
-        std::wstring& errorOut)
-    {
-        uint32_t payloadLength = 0;
-        if (!TryReadExactPipeBytesWithTimeout(pipe, stopEvent, &payloadLength, sizeof(payloadLength), kBrowserHintPipeReadTimeoutMs, errorOut))
-            return false;
-
-        if (payloadLength > maxBytes)
-        {
-            errorOut = L"payload-too-large";
-            return false;
-        }
-
-        payloadOut.assign(payloadLength, '\0');
-        if (payloadLength == 0)
-        {
-            errorOut.clear();
-            return true;
-        }
-
-        return TryReadExactPipeBytesWithTimeout(pipe, stopEvent, payloadOut.data(), payloadLength, kBrowserHintPipeReadTimeoutMs, errorOut);
-    }
-
-    bool IsTrustedBrowserHintPipeClient(HANDLE pipe, std::wstring& errorOut)
-    {
-        DWORD clientProcessId = 0;
-        if (!GetNamedPipeClientProcessId(pipe, &clientProcessId) || clientProcessId == 0)
-        {
-            errorOut = L"pipe-client-unidentified";
-            return false;
-        }
-
-        return lrp::browser::TryValidateBrowserNativeHostClientProcess(clientProcessId, &errorOut);
     }
 
     struct BoolValueGuard
@@ -657,80 +438,6 @@ namespace
             L" (" + lrp::ToSettingString(transition.reason) + L")";
     }
 
-    bool IsBlockedMessengerMedia(const MediaInfo& info)
-    {
-        auto containsBlockedMessengerToken = [](const std::wstring& textLower)
-        {
-            return
-                textLower.find(L"whatsapp") != std::wstring::npos ||
-                textLower.find(L"telegram") != std::wstring::npos ||
-                textLower.find(L"web.whatsapp") != std::wstring::npos ||
-                textLower.find(L"t.me") != std::wstring::npos;
-        };
-
-        auto sourceBlob = ToLowerCopy(
-            info.sourceName + L" " +
-            info.sourceDisplayName + L" " +
-            info.detectedService + L" " +
-            info.detectionReason);
-
-        if (containsBlockedMessengerToken(sourceBlob))
-            return true;
-
-        // Browser sessions can surface generic source labels (e.g. Web Player),
-        // so also guard against messenger terms leaking through media metadata.
-        const bool browserContext =
-            sourceBlob.find(L"chrome") != std::wstring::npos ||
-            sourceBlob.find(L"edge") != std::wstring::npos ||
-            sourceBlob.find(L"firefox") != std::wstring::npos ||
-            sourceBlob.find(L"brave") != std::wstring::npos ||
-            sourceBlob.find(L"opera") != std::wstring::npos ||
-            sourceBlob.find(L"vivaldi") != std::wstring::npos ||
-            sourceBlob.find(L"web player") != std::wstring::npos;
-
-        if (!browserContext)
-            return false;
-
-        auto metadataBlob = ToLowerCopy(info.title + L" " + info.artist + L" " + info.albumTitle);
-        return containsBlockedMessengerToken(metadataBlob);
-    }
-
-    bool IsBlockedMessengerHint()
-    {
-        auto& state = GetHintServerState();
-        std::lock_guard<std::mutex> lock(state.mutex);
-
-        if (!IsExtensionConnected(state) || !state.hasHint)
-            return false;
-
-        auto age = std::chrono::steady_clock::now() - state.hint.updatedAt;
-        if (age > std::chrono::seconds(25))
-            return false;
-
-        auto hintBlob = ToLowerCopy(
-            state.hint.pageHost + L" " +
-            state.hint.siteKey + L" " +
-            state.hint.service);
-
-        return
-            hintBlob.find(L"whatsapp") != std::wstring::npos ||
-            hintBlob.find(L"telegram") != std::wstring::npos ||
-            hintBlob.find(L"web.whatsapp") != std::wstring::npos ||
-            hintBlob.find(L"t.me") != std::wstring::npos;
-    }
-
-    bool HasFreshBrowserHint()
-    {
-        auto& state = GetHintServerState();
-        std::lock_guard<std::mutex> lock(state.mutex);
-
-        if (!IsExtensionConnected(state) || !state.hasHint)
-            return false;
-
-        auto age = std::chrono::steady_clock::now() - state.hint.updatedAt;
-        return age <= std::chrono::seconds(25);
-    }
-
     std::wstring StripExeSuffix(std::wstring value)
     {
         auto lower = ToLowerCopy(value);
@@ -962,28 +669,6 @@ namespace
         return {};
     }
 
-    bool IsBrowserMedia(const MediaInfo& info)
-    {
-        auto source = ToLowerCopy(info.sourceName + L" " + info.sourceDisplayName);
-        return
-            source.find(L"chrome") != std::wstring::npos ||
-            source.find(L"edge") != std::wstring::npos ||
-            source.find(L"firefox") != std::wstring::npos ||
-            source.find(L"brave") != std::wstring::npos ||
-            source.find(L"opera") != std::wstring::npos ||
-            source.find(L"vivaldi") != std::wstring::npos ||
-            source.find(L"web player") != std::wstring::npos;
-    }
-
-    bool TitlesLikelyMatch(const std::wstring& left, const std::wstring& right)
-    {
-        auto a = NormalizeForMatch(left);
-        auto b = NormalizeForMatch(right);
-        if (a.empty() || b.empty()) return false;
-        if (a == b) return true;
-        return a.find(b) != std::wstring::npos || b.find(a) != std::wstring::npos;
-    }
-
     std::wstring BuildDetectedViaLabel(const MediaInfo& info, const std::wstring& mergeState)
     {
         if (info.title.empty())
@@ -1024,702 +709,14 @@ namespace
         storyboard.Begin();
     }
 
-    bool TryGetLiveHintTimeline(const MediaInfo& info, int& posOut, int& durOut)
+    bool TryGetLiveHintTimeline(
+        const lrp::media::BrowserHintStore& hintStore,
+        const MediaInfo& info,
+        int& posOut,
+        int& durOut)
     {
-        posOut = 0;
-        durOut = 0;
-
-        if (info.title.empty())
-            return false;
-
-        auto& state = GetHintServerState();
-        std::lock_guard<std::mutex> lock(state.mutex);
-
-        if (!IsExtensionConnected(state) || !state.hasHint)
-            return false;
-
-        const auto& hint = state.hint;
-        if (hint.title.empty())
-            return false;
-
-        if (hint.confidence > 0 && hint.confidence < 60)
-            return false;
-
-        auto hintRuleLower = ToLowerCopy(hint.rule);
-        auto hintSiteKeyLower = ToLowerCopy(hint.siteKey);
-        auto hintServiceLower = ToLowerCopy(hint.service);
-        bool isYouTubeMusicHint =
-            hintSiteKeyLower == L"youtube_music" ||
-            hintServiceLower == L"youtube music" ||
-            hintRuleLower.find(L"youtube-music") != std::wstring::npos;
-
-        if (isYouTubeMusicHint)
-        {
-            bool timelineFromClock = hintRuleLower.find(L"clock") != std::wstring::npos;
-            if (!timelineFromClock || hint.confidence < 98)
-                return false;
-        }
-
-        bool titleMatch = TitlesLikelyMatch(info.title, hint.title);
-        bool artistCompatible =
-            hint.artist.empty() ||
-            info.artist.empty() ||
-            TitlesLikelyMatch(info.artist, hint.artist);
-
-        if (!titleMatch || !artistCompatible)
-            return false;
-
-        if (hint.durationSeconds <= 0 || hint.positionSeconds < 0 ||
-            hint.positionSeconds > (hint.durationSeconds + 5))
-            return false;
-
-        auto age = std::chrono::duration_cast<std::chrono::seconds>(
-            std::chrono::steady_clock::now() - hint.updatedAt);
-
-        if (age > std::chrono::seconds(5))
-            return false;
-
-        auto effectivePos = hint.positionSeconds;
-        if (hint.isPlaying && age.count() > 0)
-            effectivePos += static_cast<int>(age.count());
-
-        if (effectivePos < 0) effectivePos = 0;
-        if (effectivePos > hint.durationSeconds) effectivePos = hint.durationSeconds;
-
-        posOut = effectivePos;
-        durOut = hint.durationSeconds;
-        return true;
-    }
-
-    bool IsSameHintSnapshot(const BrowserHint& left, const BrowserHint& right)
-    {
-        return
-            left.siteKey == right.siteKey &&
-            left.pageHost == right.pageHost &&
-            left.service == right.service &&
-            left.mediaKind == right.mediaKind &&
-            left.title == right.title &&
-            left.artist == right.artist &&
-            left.album == right.album &&
-            left.rule == right.rule &&
-            left.isPlaying == right.isPlaying &&
-            left.positionSeconds == right.positionSeconds &&
-            left.durationSeconds == right.durationSeconds &&
-            left.confidence == right.confidence;
-    }
-
-    bool ParseHintPayload(
-        const std::string& body,
-        bool& isClear,
-        BrowserHint& outHint,
-        std::wstring& error)
-    {
-        isClear = false;
-        error.clear();
-
-        JsonObject root;
-        if (!JsonObject::TryParse(winrt::to_hstring(body), root))
-        {
-            error = L"invalid-json";
-            return false;
-        }
-
-        auto source = root.GetNamedString(L"source", L"");
-        if (!source.empty() && source != L"lrp-browser-extension")
-        {
-            error = L"invalid-source";
-            return false;
-        }
-
-        auto schemaVersion = root.GetNamedNumber(L"schemaVersion", 1.0);
-        if (schemaVersion < 1.0 || schemaVersion > 1.0)
-        {
-            error = L"unsupported-schema-version";
-            return false;
-        }
-
-        auto kind = root.GetNamedString(L"kind", L"");
-        if (kind == L"clear")
-        {
-            isClear = true;
-            return true;
-        }
-
-        if (kind != L"hint")
-        {
-            error = L"invalid-kind";
-            return false;
-        }
-
-        auto dataValue = root.TryLookup(L"data");
-        if (!dataValue || dataValue.ValueType() != JsonValueType::Object)
-        {
-            error = L"missing-data";
-            return false;
-        }
-
-        auto data = dataValue.GetObject();
-
-        auto readString = [&](wchar_t const* key, size_t maxLen, bool required, std::wstring& output) -> bool
-        {
-            output = data.GetNamedString(key, L"");
-            if (required && output.empty())
-            {
-                error = std::wstring(L"missing-") + key;
-                return false;
-            }
-            if (output.size() > maxLen)
-            {
-                output = output.substr(0, maxLen);
-            }
-            return true;
-        };
-
-        BrowserHint hint;
-        if (!readString(L"service", 64, true, hint.service)) return false;
-        if (!readString(L"siteKey", 64, false, hint.siteKey)) return false;
-        if (!readString(L"pageHost", 128, false, hint.pageHost)) return false;
-        if (!readString(L"mediaKind", 24, false, hint.mediaKind)) return false;
-        if (!readString(L"title", 256, false, hint.title)) return false;
-        if (!readString(L"artist", 256, false, hint.artist)) return false;
-        if (!readString(L"album", 256, false, hint.album)) return false;
-        if (!readString(L"rule", 128, false, hint.rule)) return false;
-
-        hint.isPlaying = data.GetNamedBoolean(L"isPlaying", false);
-
-        auto pos = data.GetNamedNumber(L"positionSeconds", 0.0);
-        auto dur = data.GetNamedNumber(L"durationSeconds", 0.0);
-        auto conf = data.GetNamedNumber(L"confidence", 0.0);
-        auto seq = data.GetNamedNumber(L"sequence", 0.0);
-
-        if (pos < -10 || pos > 60 * 60 * 48)
-        {
-            error = L"invalid-position";
-            return false;
-        }
-        if (dur < 0 || dur > 60 * 60 * 48)
-        {
-            error = L"invalid-duration";
-            return false;
-        }
-        if (conf < 0 || conf > 1000)
-        {
-            error = L"invalid-confidence";
-            return false;
-        }
-        if (seq < 0 || seq > 9e15)
-        {
-            error = L"invalid-sequence";
-            return false;
-        }
-
-        hint.positionSeconds = static_cast<int>(pos);
-        hint.durationSeconds = static_cast<int>(dur);
-        hint.confidence = static_cast<int>(conf);
-        hint.sequence = static_cast<int64_t>(seq);
-        hint.updatedAt = std::chrono::steady_clock::now();
-
-        outHint = std::move(hint);
-        return true;
-    }
-
-    bool UpdateStoredBrowserHint(const std::string& body, std::wstring* errorOut = nullptr)
-    {
-        auto& state = GetHintServerState();
-        auto now = std::chrono::steady_clock::now();
-
-        bool isClear = false;
-        BrowserHint hint;
-        std::wstring parseError;
-        if (!ParseHintPayload(body, isClear, hint, parseError))
-        {
-            if (errorOut)
-                *errorOut = parseError;
-            return false;
-        }
-
-        {
-            std::lock_guard<std::mutex> lock(state.mutex);
-
-            bool wasConnected = IsExtensionConnected(state);
-            state.extensionSeen = true;
-            state.extensionSeenAt = now;
-
-            if (!wasConnected)
-            {
-                state.lastAcceptedSequence = -1;
-            }
-
-            if (isClear)
-            {
-                state.hasHint = false;
-                state.hint = {};
-                state.lastAcceptedSequence = -1;
-            }
-            else
-            {
-                if (hint.sequence > 0 && hint.sequence == state.lastAcceptedSequence)
-                {
-                    if (state.hasHint && IsSameHintSnapshot(state.hint, hint))
-                    {
-                        state.hint.updatedAt = now;
-                        return true;
-                    }
-                }
-
-                // Sequence comes from browser content scripts and can reset when a tab/script
-                // reloads. Treat lower/equal sequence as stale only when the snapshot is unchanged.
-                // Otherwise accept it to avoid getting stuck on an old hint.
-                if (hint.sequence > 0 && hint.sequence < state.lastAcceptedSequence)
-                {
-                    if (state.hasHint && IsSameHintSnapshot(state.hint, hint))
-                    {
-                        state.hint.updatedAt = now;
-                        return true;
-                    }
-                }
-
-                state.hint = std::move(hint);
-                state.hasHint = true;
-                if (state.hint.sequence > 0)
-                    state.lastAcceptedSequence = state.hint.sequence;
-            }
-        }
-
-        NotifyBrowserHintUpdated();
-        return true;
-    }
-
-    bool ApplyBrowserHintOverride(MediaInfo& info, bool* extensionConnectedOut = nullptr)
-    {
-        BrowserHint hint;
-        {
-            auto& state = GetHintServerState();
-            std::lock_guard<std::mutex> lock(state.mutex);
-
-            bool extensionConnected = IsExtensionConnected(state);
-            if (extensionConnectedOut) *extensionConnectedOut = extensionConnected;
-            if (!extensionConnected)
-                return false;
-
-            if (!state.hasHint)
-                return false;
-
-            auto age = std::chrono::steady_clock::now() - state.hint.updatedAt;
-            if (age > std::chrono::seconds(25))
-            {
-                state.hasHint = false;
-                state.hint = {};
-                return false;
-            }
-
-            hint = state.hint;
-        }
-
-        if (info.title.empty())
-        {
-            bool sourceLooksBrowserOrUnknown =
-                info.sourceName.empty() ||
-                info.sourceDisplayName.empty() ||
-                IsBrowserMedia(info);
-
-            if (!sourceLooksBrowserOrUnknown || hint.title.empty())
-                return false;
-
-            info.title = hint.title;
-            if (info.artist.empty()) info.artist = hint.artist;
-            if (info.albumTitle.empty()) info.albumTitle = hint.album;
-
-            auto lowerSource = ToLowerCopy(info.sourceDisplayName);
-            if (info.sourceDisplayName.empty() || lowerSource == L"web player")
-                info.sourceDisplayName = hint.service;
-
-            if (info.sourceName.empty() && !hint.pageHost.empty())
-                info.sourceName = hint.pageHost;
-
-            info.detectedService = hint.service;
-            auto reason = hint.rule.empty() ? std::wstring(L"browser-hint") : hint.rule;
-            if (!hint.siteKey.empty())
-                reason += L"@" + hint.siteKey;
-            info.detectionReason = L"extension:" + reason;
-            info.detectionScore = (hint.confidence > 0) ? hint.confidence : 100;
-
-            info.isPlaying = hint.isPlaying;
-            if (hint.positionSeconds >= 0)
-                info.position = std::chrono::seconds(hint.positionSeconds);
-            if (hint.durationSeconds > 0)
-                info.duration = std::chrono::seconds(hint.durationSeconds);
-            if (info.isPlaying)
-                info.startTime = std::chrono::system_clock::now() - info.position;
-
-            return true;
-        }
-
-        if (!IsBrowserMedia(info))
-            return false;
-
-        bool titleAvailable = !hint.title.empty();
-        bool titleMatch = titleAvailable && TitlesLikelyMatch(info.title, hint.title);
-        bool artistMatch =
-            hint.artist.empty() ||
-            info.artist.empty() ||
-            TitlesLikelyMatch(info.artist, hint.artist);
-
-        bool durationAvailable = hint.durationSeconds > 0;
-        bool nearDuration =
-            !durationAvailable ||
-            static_cast<int>(info.duration.count()) <= 0 ||
-            std::abs(static_cast<int>(info.duration.count()) - hint.durationSeconds) <= 8;
-
-        auto hintAge = std::chrono::duration_cast<std::chrono::seconds>(
-            std::chrono::steady_clock::now() - hint.updatedAt);
-
-        auto lowerSource = ToLowerCopy(info.sourceDisplayName);
-        bool weakEligible = lowerSource.empty() || lowerSource == L"web player";
-
-        bool strictAccepted = titleMatch && artistMatch;
-        bool looseAccepted = titleAvailable && weakEligible && hint.confidence >= 85 && nearDuration;
-        bool freshHighConfidenceAccepted =
-            titleAvailable &&
-            hint.confidence >= 95 &&
-            hintAge <= std::chrono::seconds(6) &&
-            (!hint.siteKey.empty() || !hint.pageHost.empty());
-        bool serviceOnlyAccepted =
-            !titleAvailable &&
-            weakEligible &&
-            hint.confidence >= 90 &&
-            (!hint.siteKey.empty() || !hint.pageHost.empty());
-
-        if (!(strictAccepted || looseAccepted || freshHighConfidenceAccepted || serviceOnlyAccepted))
-        {
-            return false;
-        }
-
-        if (titleAvailable && (strictAccepted || looseAccepted || freshHighConfidenceAccepted))
-        {
-            auto detectorPos = static_cast<int>(info.position.count());
-            auto detectorDur = static_cast<int>(info.duration.count());
-            bool detectorTimelineValid =
-                detectorDur > 0 &&
-                detectorPos >= 0 &&
-                detectorPos <= (detectorDur + 5);
-
-            bool hintTimelineValid =
-                hint.durationSeconds > 0 &&
-                hint.positionSeconds >= 0 &&
-                hint.positionSeconds <= (hint.durationSeconds + 5);
-
-            auto hintRuleLower = ToLowerCopy(hint.rule);
-            bool youtubeMusicHint =
-                ToLowerCopy(hint.siteKey) == L"youtube_music" ||
-                hintRuleLower.find(L"youtube-music") != std::wstring::npos;
-            bool hintTimelineFromClock = hintRuleLower.find(L"clock") != std::wstring::npos;
-            bool highTrustTimeline =
-                hint.confidence >= 98 &&
-                (!youtubeMusicHint || hintTimelineFromClock);
-
-            bool trustFreshStrictHintTimeline =
-                strictAccepted &&
-                highTrustTimeline &&
-                hintAge <= std::chrono::seconds(6);
-
-            bool useHintTimeline = false;
-            if (hintTimelineValid)
-            {
-                if (!detectorTimelineValid)
-                {
-                    useHintTimeline = true;
-                }
-                else
-                {
-                    auto posDelta = std::abs(detectorPos - hint.positionSeconds);
-                    auto durDelta = std::abs(detectorDur - hint.durationSeconds);
-                    bool closeAgreement = (posDelta <= 20 && durDelta <= 20);
-                    useHintTimeline = closeAgreement || trustFreshStrictHintTimeline;
-                }
-            }
-
-            info.title = hint.title;
-            if (!hint.artist.empty() || info.artist.empty())
-                info.artist = hint.artist;
-            if (!hint.album.empty() || info.albumTitle.empty())
-                info.albumTitle = hint.album;
-
-            info.isPlaying = hint.isPlaying;
-            if (useHintTimeline)
-            {
-                info.position = std::chrono::seconds(hint.positionSeconds);
-                info.duration = std::chrono::seconds(hint.durationSeconds);
-                if (info.isPlaying)
-                    info.startTime = std::chrono::system_clock::now() - info.position;
-            }
-            else if (info.isPlaying && info.startTime.time_since_epoch().count() <= 0)
-            {
-                info.startTime = std::chrono::system_clock::now() - info.position;
-            }
-        }
-
-        info.sourceDisplayName = hint.service;
-        if (info.sourceName.empty() && !hint.pageHost.empty())
-            info.sourceName = hint.pageHost;
-        info.detectedService = hint.service;
-        auto reason = hint.rule.empty() ? std::wstring(L"browser-hint") : hint.rule;
-        if (!hint.siteKey.empty())
-            reason += L"@" + hint.siteKey;
-        info.detectionReason = L"extension:" + reason;
-        info.detectionScore = (hint.confidence > 0) ? hint.confidence : 100;
-        return true;
-    }
-
-    const wchar_t* MergeModeToText(MergeMode mode)
-    {
-        switch (mode)
-        {
-        case MergeMode::DetectorOnly: return L"detector";
-        case MergeMode::ExtensionApplied: return L"extension-applied";
-        case MergeMode::ExtensionSynthesized: return L"extension-synthesized";
-        case MergeMode::ExtensionPending: return L"extension-pending";
-        case MergeMode::NoMedia: return L"no-media";
-        default: return L"unknown";
-        }
-    }
-
-    MergeResult ResolveMergePolicy(const MediaInfo& incoming)
-    {
-        MergeResult result;
-        result.media = incoming;
-
-        result.hintApplied = ApplyBrowserHintOverride(result.media, &result.extensionConnected);
-
-        if (result.hintApplied)
-        {
-            result.mode = incoming.title.empty() ? MergeMode::ExtensionSynthesized : MergeMode::ExtensionApplied;
-            return result;
-        }
-
-        if (incoming.title.empty())
-        {
-            result.mode = MergeMode::NoMedia;
-            return result;
-        }
-
-        if (result.extensionConnected && IsBrowserMedia(result.media))
-        {
-            if (!HasFreshBrowserHint() && !result.media.isPlaying)
-            {
-                result.media = {};
-                result.mode = MergeMode::NoMedia;
-                return result;
-            }
-
-            result.media.detectionReason = L"extension:pending";
-            if (result.media.detectionScore < 30)
-                result.media.detectionScore = 30;
-            result.mode = MergeMode::ExtensionPending;
-            return result;
-        }
-
-        result.mode = MergeMode::DetectorOnly;
-        return result;
-    }
-
-    std::string BuildBrowserHintBridgeResponse(bool ok, std::wstring_view error = {})
-    {
-        if (ok)
-            return "{\"ok\":true}";
-
-        auto errorUtf8 = winrt::to_string(std::wstring(error.empty() ? L"bridge-failed" : error));
-        return std::string("{\"ok\":false,\"error\":\"") + errorUtf8 + "\"}";
-    }
-
-    void ProcessBrowserHintPipeClient(HANDLE pipe, HANDLE stopEvent)
-    {
-        std::wstring trustError;
-        if (!IsTrustedBrowserHintPipeClient(pipe, trustError))
-        {
-            std::wstring writeError;
-            lrp::browser::TryWriteLengthPrefixedMessage(
-                pipe,
-                BuildBrowserHintBridgeResponse(false, trustError),
-                writeError);
-            return;
-        }
-
-        std::string request;
-        std::wstring readError;
-        if (!TryReadPipePayloadWithTimeout(
-                pipe,
-                stopEvent,
-                lrp::browser::kMaxBrowserNativeMessageBytes,
-                request,
-                readError))
-        {
-            if (readError == L"server-stopping")
-                return;
-
-            std::wstring writeError;
-            lrp::browser::TryWriteLengthPrefixedMessage(
-                pipe,
-                BuildBrowserHintBridgeResponse(false, readError),
-                writeError);
-            return;
-        }
-
-        std::wstring parseError;
-        auto response = UpdateStoredBrowserHint(request, &parseError)
-            ? BuildBrowserHintBridgeResponse(true)
-            : BuildBrowserHintBridgeResponse(false, parseError.empty() ? L"invalid-payload" : parseError);
-
-        std::wstring writeError;
-        lrp::browser::TryWriteLengthPrefixedMessage(pipe, response, writeError);
-    }
-
-    void BrowserHintPipeServerWorker(HANDLE stopEvent)
-    {
-        {
-            auto& state = GetHintServerState();
-            std::lock_guard<std::mutex> lock(state.mutex);
-            state.started = true;
-            state.binding = false;
-        }
-
-        for (;;)
-        {
-            if (WaitForSingleObject(stopEvent, 0) == WAIT_OBJECT_0)
-                break;
-
-            std::wstring pipeError;
-            HANDLE pipe = lrp::browser::CreateBrowserHintPipeServerHandle(
-                PIPE_ACCESS_DUPLEX,
-                PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
-                &pipeError);
-            if (pipe == INVALID_HANDLE_VALUE)
-                break;
-
-            BOOL connected = ConnectNamedPipe(pipe, nullptr) ? TRUE : (GetLastError() == ERROR_PIPE_CONNECTED);
-            if (!connected)
-            {
-                CloseHandle(pipe);
-                if (WaitForSingleObject(stopEvent, 0) == WAIT_OBJECT_0)
-                    break;
-                continue;
-            }
-
-            DWORD pipeMode = PIPE_READMODE_MESSAGE | PIPE_NOWAIT;
-            if (!SetNamedPipeHandleState(pipe, &pipeMode, nullptr, nullptr))
-            {
-                CloseHandle(pipe);
-                if (WaitForSingleObject(stopEvent, 0) == WAIT_OBJECT_0)
-                    break;
-                continue;
-            }
-
-            if (WaitForSingleObject(stopEvent, 0) == WAIT_OBJECT_0)
-            {
-                DisconnectNamedPipe(pipe);
-                CloseHandle(pipe);
-                break;
-            }
-
-            ProcessBrowserHintPipeClient(pipe, stopEvent);
-            // Ensure the native-host client can read the full response before the
-            // server tears down this one-shot pipe instance.
-            FlushFileBuffers(pipe);
-            DisconnectNamedPipe(pipe);
-            CloseHandle(pipe);
-        }
-
-        auto& state = GetHintServerState();
-        std::lock_guard<std::mutex> lock(state.mutex);
-        state.started = false;
-        state.binding = false;
-    }
-
-    void WakeBrowserHintPipeServer()
-    {
-        HANDLE pipe = CreateFileW(
-            lrp::browser::kBrowserHintPipeName,
-            GENERIC_READ | GENERIC_WRITE,
-            0,
-            nullptr,
-            OPEN_EXISTING,
-            0,
-            nullptr);
-        if (pipe != INVALID_HANDLE_VALUE)
-            CloseHandle(pipe);
-    }
-
-    void StartBrowserHintServer()
-    {
-        auto& state = GetHintServerState();
-
-        std::lock_guard<std::mutex> lock(state.mutex);
-        if (state.started || state.binding)
-            return;
-
-        auto stopEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-        if (!stopEvent)
-            return;
-
-        try
-        {
-            state.stopEvent = stopEvent;
-            state.binding = true;
-            state.worker = std::thread([stopEvent]()
-            {
-                BrowserHintPipeServerWorker(stopEvent);
-            });
-        }
-        catch (...)
-        {
-            CloseHandle(stopEvent);
-            state.stopEvent = nullptr;
-            state.started = false;
-            state.binding = false;
-        }
-    }
-
-    void StopBrowserHintServer()
-    {
-        std::thread worker;
-        HANDLE stopEvent = nullptr;
-
-        {
-            auto& state = GetHintServerState();
-            std::lock_guard<std::mutex> lock(state.mutex);
-
-            stopEvent = state.stopEvent;
-            if (stopEvent)
-                SetEvent(stopEvent);
-
-            worker = std::move(state.worker);
-            state.stopEvent = nullptr;
-            state.binding = false;
-        }
-
-        if (stopEvent)
-        {
-            WakeBrowserHintPipeServer();
-
-            if (worker.joinable())
-                worker.join();
-
-            CloseHandle(stopEvent);
-        }
-        else if (worker.joinable())
-        {
-            worker.join();
-        }
-
-        auto& state = GetHintServerState();
-        std::lock_guard<std::mutex> lock(state.mutex);
-        state.started = false;
-        state.binding = false;
-        state.extensionSeen = false;
-        state.extensionSeenAt = {};
-        state.hasHint = false;
-        state.lastAcceptedSequence = -1;
-        state.hint = {};
+        const auto clock = lrp::media::MergeClock::Now();
+        return lrp::media::TryGetLiveHintTimeline(info, hintStore.Snapshot(clock.steadyNow), clock, posOut, durOut);
     }
 
     std::wstring BuildUtcTimestampString()
@@ -2432,27 +1429,15 @@ namespace winrt::Last_Rich_Presence::implementation
         state.motionEnabled = IsMotionEnabled();
 
         bool connected = m_presence && m_presence->IsConnected();
-        bool bridgeStarted = false;
-        bool bridgeBinding = false;
-        bool extensionConnected = false;
-        bool hasHint = false;
-        int64_t hintAgeSeconds = -1;
-        {
-            auto& hintState = GetHintServerState();
-            std::lock_guard<std::mutex> lock(hintState.mutex);
-            bridgeStarted = hintState.started;
-            bridgeBinding = hintState.binding;
-            extensionConnected = IsExtensionConnected(hintState);
-            hasHint = hintState.hasHint;
-
-            if (hasHint)
-            {
-                hintAgeSeconds = std::chrono::duration_cast<std::chrono::seconds>(
-                    std::chrono::steady_clock::now() - hintState.hint.updatedAt).count();
-                if (hintAgeSeconds < 0)
-                    hintAgeSeconds = 0;
-            }
-        }
+        const auto bridgeStatus = m_hintPipeServer.GetStatus();
+        const auto hints = m_hintStore.Snapshot(std::chrono::steady_clock::now());
+        const bool bridgeStarted = bridgeStatus.started;
+        const bool bridgeBinding = bridgeStatus.binding;
+        const bool extensionConnected = hints.extensionConnected;
+        const bool hasHint = hints.hasFreshHint;
+        const int64_t hintAgeSeconds = hasHint
+            ? std::chrono::duration_cast<std::chrono::seconds>(hints.hintAge).count()
+            : int64_t(-1);
 
         if (!m_enabled)
         {
@@ -2515,7 +1500,7 @@ namespace winrt::Last_Rich_Presence::implementation
             {
                 int liveHintPos = 0;
                 int liveHintDur = 0;
-                if (TryGetLiveHintTimeline(m_lastMedia, liveHintPos, liveHintDur))
+                if (TryGetLiveHintTimeline(m_hintStore, m_lastMedia, liveHintPos, liveHintDur))
                 {
                     if (positionSeconds < 0)
                         positionSeconds = liveHintPos;
@@ -2995,19 +1980,6 @@ namespace winrt::Last_Rich_Presence::implementation
                 });
             });
         }
-
-        SetBrowserHintUpdateCallback([this, lifetimeToken, dispatcher = m_dispatcherQueue]()
-        {
-            if (!dispatcher || !lifetimeToken || !lifetimeToken->load()) return;
-            dispatcher.TryEnqueue([this, lifetimeToken]()
-            {
-                if (!lifetimeToken || !lifetimeToken->load()) return;
-                if (m_isShuttingDown || !m_enabled || !m_mediaDetector) return;
-
-                auto current = m_mediaDetector->GetCurrentMedia();
-                OnMediaChanged(current);
-            });
-        });
     }
 
     void MainWindow::StartRuntimeServices()
@@ -3060,7 +2032,33 @@ namespace winrt::Last_Rich_Presence::implementation
             AppendDiagnosticLog(L"INFO", L"creative", L"Creativity Discord RPC started (separate app ID)");
         }
         StartProgressTimer();
-        StartBrowserHintServer();
+        // Runs on the pipe worker thread: parse, store, then hop to the UI thread only
+        // when the stored hint actually changed (keep-alives are absorbed here).
+        m_hintPipeServer.Start([this,
+                                lifetimeToken = m_lifetimeToken,
+                                dispatcher = m_dispatcherQueue,
+                                hintStore = &m_hintStore](const std::string& payload, std::wstring& error)
+        {
+            lrp::media::BrowserHintMessage message;
+            if (!lrp::media::TryParseBrowserHintPayload(payload, message, error))
+                return false;
+
+            const auto result = hintStore->Accept(std::move(message), std::chrono::steady_clock::now());
+            if (result != lrp::media::BrowserHintStore::AcceptResult::Updated)
+                return true;
+
+            if (!dispatcher || !lifetimeToken || !lifetimeToken->load())
+                return true;
+
+            dispatcher.TryEnqueue([this, lifetimeToken]()
+            {
+                if (!lifetimeToken || !lifetimeToken->load()) return;
+                if (m_isShuttingDown || !m_enabled || !m_mediaDetector) return;
+
+                OnMediaChanged(m_mediaDetector->GetCurrentMedia());
+            });
+            return true;
+        });
         AppendDiagnosticLog(L"INFO", L"bridge", L"Browser native-host transport started");
         auto nativeHostRegistrationError = lrp::browser::GetLastNativeHostRegistrationError();
         if (!nativeHostRegistrationError.empty())
@@ -4503,7 +3501,6 @@ namespace winrt::Last_Rich_Presence::implementation
             if (m_lifetimeToken)
                 m_lifetimeToken->store(false);
 
-            SetBrowserHintUpdateCallback({});
             return;
         }
 
@@ -4638,8 +3635,8 @@ namespace winrt::Last_Rich_Presence::implementation
 
         CleanupSystemTray();
 
-        SetBrowserHintUpdateCallback({});
-        StopBrowserHintServer();
+        m_hintPipeServer.Stop();
+        m_hintStore.Reset();
         AppendDiagnosticLog(L"INFO", L"bridge", L"Browser native-host transport stopped");
     }
 
@@ -4647,166 +3644,22 @@ namespace winrt::Last_Rich_Presence::implementation
     {
         if (!m_enabled || m_isShuttingDown) return;
 
-        auto merge = ResolveMergePolicy(info);
-        if (IsBlockedMessengerMedia(info) || IsBlockedMessengerMedia(merge.media) || IsBlockedMessengerHint())
+        const auto clock = lrp::media::MergeClock::Now();
+        const auto hints = m_hintStore.Snapshot(clock.steadyNow);
+        auto merge = lrp::media::ResolveMergePolicy(info, hints, clock);
+
+        const auto freshHint = hints.FreshHint();
+        const bool messengerHint = freshHint && lrp::media::IsBlockedMessengerHint(*freshHint);
+        if (lrp::media::IsBlockedMessengerMedia(info) || lrp::media::IsBlockedMessengerMedia(merge.media) || messengerHint)
         {
             merge.media = {};
-            merge.mode = MergeMode::NoMedia;
+            merge.mode = lrp::media::MergeMode::NoMedia;
         }
 
-        if (merge.mode == MergeMode::ExtensionApplied &&
-            IsBrowserMedia(merge.media) &&
-            IsBrowserMedia(info) &&
-            !merge.media.title.empty() &&
-            !info.title.empty() &&
-            TitlesLikelyMatch(merge.media.title, info.title))
-        {
-            bool artistCompatible =
-                merge.media.artist.empty() ||
-                info.artist.empty() ||
-                TitlesLikelyMatch(merge.media.artist, info.artist);
+        lrp::media::ApplyTimelineDriftFallback(merge, info, hints, clock);
+        lrp::media::ApplyPendingTimelineContinuity(merge, m_lastMedia, clock);
 
-            if (artistCompatible)
-            {
-                auto detectorPos = info.position.count();
-                auto detectorDur = info.duration.count();
-                auto hintPos = merge.media.position.count();
-                auto hintDur = merge.media.duration.count();
-
-                bool detectorTimelineValid =
-                    detectorDur > 0 &&
-                    detectorPos >= 0 &&
-                    detectorPos <= (detectorDur + 5);
-
-                bool hintTimelineValid =
-                    hintDur > 0 &&
-                    hintPos >= 0 &&
-                    hintPos <= (hintDur + 5);
-
-                bool hugeDurationDrift =
-                    detectorTimelineValid &&
-                    hintTimelineValid &&
-                    std::llabs(hintDur - detectorDur) > 90;
-
-                bool hugePositionDrift =
-                    detectorTimelineValid &&
-                    hintTimelineValid &&
-                    std::llabs(hintPos - detectorPos) > 90;
-
-                bool strongFreshHintTimeline = false;
-                {
-                    auto& state = GetHintServerState();
-                    std::lock_guard<std::mutex> lock(state.mutex);
-
-                    if (IsExtensionConnected(state) && state.hasHint)
-                    {
-                        auto hintAge = std::chrono::duration_cast<std::chrono::seconds>(
-                            std::chrono::steady_clock::now() - state.hint.updatedAt);
-
-                        auto hintRuleLower = ToLowerCopy(state.hint.rule);
-                        bool youtubeMusicHint =
-                            ToLowerCopy(state.hint.siteKey) == L"youtube_music" ||
-                            hintRuleLower.find(L"youtube-music") != std::wstring::npos;
-                        bool hintTimelineFromClock = hintRuleLower.find(L"clock") != std::wstring::npos;
-                        bool highTrustTimeline =
-                            state.hint.confidence >= 98 &&
-                            (!youtubeMusicHint || hintTimelineFromClock);
-
-                        bool titleAligned =
-                            !state.hint.title.empty() &&
-                            TitlesLikelyMatch(state.hint.title, merge.media.title);
-                        bool artistAligned =
-                            state.hint.artist.empty() ||
-                            merge.media.artist.empty() ||
-                            TitlesLikelyMatch(state.hint.artist, merge.media.artist);
-
-                        strongFreshHintTimeline =
-                            hintAge <= std::chrono::seconds(6) &&
-                            highTrustTimeline &&
-                            titleAligned &&
-                            artistAligned;
-                    }
-                }
-
-                if (hugeDurationDrift && hugePositionDrift && !strongFreshHintTimeline)
-                {
-                    merge.media.position = info.position;
-                    merge.media.duration = info.duration;
-                    merge.media.startTime = info.startTime;
-
-                    if (!merge.media.detectionReason.empty())
-                        merge.media.detectionReason += L"|";
-                    merge.media.detectionReason += L"timeline-fallback:detector";
-                }
-            }
-        }
-
-        if (merge.mode == MergeMode::ExtensionPending &&
-            IsBrowserMedia(merge.media) &&
-            !m_lastMedia.title.empty() &&
-            TitlesLikelyMatch(merge.media.title, m_lastMedia.title))
-        {
-            bool artistCompatible =
-                merge.media.artist.empty() ||
-                m_lastMedia.artist.empty() ||
-                TitlesLikelyMatch(merge.media.artist, m_lastMedia.artist);
-
-            if (artistCompatible)
-            {
-                auto incomingDur = merge.media.duration.count();
-                auto previousDur = m_lastMedia.duration.count();
-                auto incomingPos = merge.media.position.count();
-                auto previousPos = m_lastMedia.position.count();
-                auto previousEstimatedPos = previousPos;
-
-                if (m_lastMedia.isPlaying && m_lastMedia.startTime.time_since_epoch().count() > 0)
-                {
-                    auto now = std::chrono::system_clock::now();
-                    auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(now - m_lastMedia.startTime).count();
-                    if (elapsed > 0)
-                        previousEstimatedPos = elapsed;
-                }
-
-                bool positionContinuous = std::llabs(incomingPos - previousEstimatedPos) <= 20;
-
-                bool incomingDurationMissing = incomingDur <= 0;
-                bool incomingPositionInvalid = incomingDur > 0 && incomingPos > (incomingDur + 5);
-                bool likelyDurationNoise =
-                    previousDur > 0 &&
-                    incomingDur > (previousDur + 45) &&
-                    std::llabs(incomingPos - previousPos) <= 5;
-
-                bool durationLooksBad =
-                    previousDur > 0 &&
-                    positionContinuous &&
-                    (incomingDurationMissing || incomingPositionInvalid || likelyDurationNoise);
-
-                if (durationLooksBad)
-                {
-                    merge.media.duration = m_lastMedia.duration;
-
-                    auto now = std::chrono::system_clock::now();
-                    if (merge.media.isPlaying && m_lastMedia.startTime.time_since_epoch().count() > 0)
-                    {
-                        auto estimated = std::chrono::duration_cast<std::chrono::seconds>(now - m_lastMedia.startTime);
-                        if (estimated.count() < 0)
-                            estimated = std::chrono::seconds(0);
-                        if (merge.media.duration.count() > 0 && estimated > merge.media.duration)
-                            estimated = merge.media.duration;
-
-                        merge.media.position = estimated;
-                        merge.media.startTime = now - estimated;
-                    }
-                    else
-                    {
-                        merge.media.position = m_lastMedia.position;
-                        merge.media.startTime = m_lastMedia.startTime;
-                    }
-                }
-            }
-        }
-
-        std::wstring modeText = MergeModeToText(merge.mode);
+        std::wstring modeText = lrp::media::MergeModeToText(merge.mode);
         if (m_lastMergeState != modeText)
         {
             m_lastMergeState = modeText;
@@ -4816,8 +3669,8 @@ namespace winrt::Last_Rich_Presence::implementation
                 message += L", source=" + merge.media.sourceDisplayName;
             if (!merge.media.detectionReason.empty())
                 message += L", rule=" + merge.media.detectionReason;
-            if (merge.mode == MergeMode::NoMedia)
-                message += L", bridge=" + BuildBridgeStateSummary();
+            if (merge.mode == lrp::media::MergeMode::NoMedia)
+                message += L", bridge=" + BuildBridgeStateSummary(hints);
             AppendDiagnosticLog(L"INFO", L"merge", message);
         }
 
@@ -5263,7 +4116,7 @@ namespace winrt::Last_Rich_Presence::implementation
         int durSec = static_cast<int>(info.duration.count());
         int hintPos = 0;
         int hintDur = 0;
-        if (TryGetLiveHintTimeline(info, hintPos, hintDur))
+        if (TryGetLiveHintTimeline(m_hintStore, info, hintPos, hintDur))
         {
             posSec = hintPos;
             durSec = hintDur;
@@ -5367,29 +4220,30 @@ namespace winrt::Last_Rich_Presence::implementation
 
         JsonObject bridge;
         {
-            auto& state = GetHintServerState();
-            std::lock_guard<std::mutex> lock(state.mutex);
+            const auto bridgeStatus = m_hintPipeServer.GetStatus();
+            const auto hints = m_hintStore.Snapshot(std::chrono::steady_clock::now());
 
-            bridge.Insert(L"started", JsonValue::CreateBooleanValue(state.started));
-            bridge.Insert(L"binding", JsonValue::CreateBooleanValue(state.binding));
-            bridge.Insert(L"extensionSeen", JsonValue::CreateBooleanValue(state.extensionSeen));
-            bridge.Insert(L"extensionConnected", JsonValue::CreateBooleanValue(IsExtensionConnected(state)));
-            bridge.Insert(L"hasHint", JsonValue::CreateBooleanValue(state.hasHint));
-            bridge.Insert(L"lastAcceptedSequence", JsonValue::CreateNumberValue(static_cast<double>(state.lastAcceptedSequence)));
+            bridge.Insert(L"started", JsonValue::CreateBooleanValue(bridgeStatus.started));
+            bridge.Insert(L"binding", JsonValue::CreateBooleanValue(bridgeStatus.binding));
+            bridge.Insert(L"extensionSeen", JsonValue::CreateBooleanValue(hints.extensionSeen));
+            bridge.Insert(L"extensionConnected", JsonValue::CreateBooleanValue(hints.extensionConnected));
+            bridge.Insert(L"hasHint", JsonValue::CreateBooleanValue(hints.hasFreshHint));
+            bridge.Insert(L"lastAcceptedSequence", JsonValue::CreateNumberValue(static_cast<double>(hints.lastAcceptedSequence)));
 
-            if (state.hasHint)
+            if (hints.hasFreshHint)
             {
+                const auto& hintData = hints.hint;
                 JsonObject hint;
-                hint.Insert(L"siteKey", JsonValue::CreateStringValue(state.hint.siteKey));
-                hint.Insert(L"pageHost", JsonValue::CreateStringValue(state.hint.pageHost));
-                hint.Insert(L"service", JsonValue::CreateStringValue(state.hint.service));
-                hint.Insert(L"mediaKind", JsonValue::CreateStringValue(state.hint.mediaKind));
-                hint.Insert(L"rule", JsonValue::CreateStringValue(state.hint.rule));
-                hint.Insert(L"isPlaying", JsonValue::CreateBooleanValue(state.hint.isPlaying));
-                hint.Insert(L"sequence", JsonValue::CreateNumberValue(static_cast<double>(state.hint.sequence)));
-                hint.Insert(L"positionSeconds", JsonValue::CreateNumberValue(state.hint.positionSeconds));
-                hint.Insert(L"durationSeconds", JsonValue::CreateNumberValue(state.hint.durationSeconds));
-                hint.Insert(L"confidence", JsonValue::CreateNumberValue(state.hint.confidence));
+                hint.Insert(L"siteKey", JsonValue::CreateStringValue(hintData.siteKey));
+                hint.Insert(L"pageHost", JsonValue::CreateStringValue(hintData.pageHost));
+                hint.Insert(L"service", JsonValue::CreateStringValue(hintData.service));
+                hint.Insert(L"mediaKind", JsonValue::CreateStringValue(hintData.mediaKind));
+                hint.Insert(L"rule", JsonValue::CreateStringValue(hintData.rule));
+                hint.Insert(L"isPlaying", JsonValue::CreateBooleanValue(hintData.isPlaying));
+                hint.Insert(L"sequence", JsonValue::CreateNumberValue(static_cast<double>(hintData.sequence)));
+                hint.Insert(L"positionSeconds", JsonValue::CreateNumberValue(hintData.positionSeconds));
+                hint.Insert(L"durationSeconds", JsonValue::CreateNumberValue(hintData.durationSeconds));
+                hint.Insert(L"confidence", JsonValue::CreateNumberValue(hintData.confidence));
                 bridge.Insert(L"hint", hint);
             }
         }
@@ -5775,7 +4629,7 @@ namespace winrt::Last_Rich_Presence::implementation
 
                 int liveHintPos = 0;
                 int liveHintDur = 0;
-                if (TryGetLiveHintTimeline(info, liveHintPos, liveHintDur))
+                if (TryGetLiveHintTimeline(m_hintStore, info, liveHintPos, liveHintDur))
                 {
                     displayPos = liveHintPos;
                     durSec = liveHintDur;

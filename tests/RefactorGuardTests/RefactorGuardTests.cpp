@@ -23,38 +23,17 @@
 #include "TextUtilities.h"
 #include "WindowTrayController.h"
 
+#include "MediaTests.h"
+#include "TestHarness.h"
+
+#include <winrt/base.h>
+
 namespace
 {
     using namespace std::chrono_literals;
-
-    void Expect(bool condition, const char* message)
-    {
-        if (!condition)
-            throw std::runtime_error(message);
-    }
-
-    template <typename T>
-    void ExpectEqual(const T& actual, const T& expected, const char* message)
-    {
-        if (!(actual == expected))
-            throw std::runtime_error(message);
-    }
-
-    template <typename TPredicate>
-    void WaitUntil(TPredicate predicate, std::chrono::milliseconds timeout, const char* message)
-    {
-        const auto deadline = std::chrono::steady_clock::now() + timeout;
-        while (std::chrono::steady_clock::now() < deadline)
-        {
-            if (predicate())
-                return;
-
-            std::this_thread::sleep_for(20ms);
-        }
-
-        if (!predicate())
-            throw std::runtime_error(message);
-    }
+    using lrp::tests::Expect;
+    using lrp::tests::ExpectEqual;
+    using lrp::tests::WaitUntil;
 
     bool Contains(const std::string& value, const std::string& fragment)
     {
@@ -999,6 +978,9 @@ int main()
 {
     try
     {
+        // Browser-hint JSON parsing activates WinRT types.
+        winrt::init_apartment(winrt::apartment_type::multi_threaded);
+
         TestTextUtilities();
         TestSettingsModels();
         TestAppPageHelpers();
@@ -1014,6 +996,7 @@ int main()
         TestDiscordRpcReplaysClearBeforeUntimedUpdateAfterReconnect();
         TestDiscordRpcClearsTimestampedActivityBeforeUntimedUpdate();
         TestDiagnosticsLog();
+        lrp::tests::RunMediaTests();
         std::cout << "Refactor guard tests passed.\n";
         return 0;
     }
