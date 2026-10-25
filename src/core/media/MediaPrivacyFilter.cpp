@@ -36,30 +36,25 @@ namespace
         }
         return false;
     }
-
-    bool IsTrustedWebService(const MediaInfo& info)
-    {
-        auto detected = lrp::ToLowerCopy(info.detectedService);
-        auto display = lrp::ToLowerCopy(info.sourceDisplayName);
-        const auto& service = !detected.empty() ? detected : display;
-
-        static constexpr std::array<std::wstring_view, 14> kTrusted{
-            L"youtube", L"youtube music", L"spotify", L"apple music", L"soundcloud", L"deezer",
-            L"tidal", L"bandcamp", L"mixcloud", L"twitch", L"jiosaavn", L"gaana",
-            L"wynk music", L"amazon music"
-        };
-
-        for (auto trusted : kTrusted)
-        {
-            if (service == trusted)
-                return true;
-        }
-        return false;
-    }
 }
 
 namespace lrp::media
 {
+    PrivacyVerdict EvaluatePrivacy(const MediaInfo& media, const BrowserHint* boundHint, const PrivacyFilterOptions& options)
+    {
+        if (IsBlockedMessengerMedia(media) || (boundHint && IsBlockedMessengerHint(*boundHint)))
+            return PrivacyVerdict::MessengerBlocked;
+
+        const auto blob = BuildMediaSearchBlob(media);
+        if (!options.blockedTerms.empty() && MatchesAnyBlockedTerm(blob, options.blockedTerms))
+            return PrivacyVerdict::BlockedTerm;
+
+        if (options.sensitiveKeywordFilter && ContainsSensitiveKeyword(blob))
+            return PrivacyVerdict::SensitiveKeyword;
+
+        return PrivacyVerdict::Visible;
+    }
+
     bool IsBlockedMessengerMedia(const MediaInfo& info)
     {
         auto sourceBlob = ToLowerCopy(
@@ -73,7 +68,7 @@ namespace lrp::media
 
         // Browser sessions can surface generic source labels (e.g. Web Player),
         // so also guard against messenger terms leaking through media metadata.
-        if (!ContainsAny(sourceBlob, kBrowserTokens))
+        if (!info.browserSession && !ContainsAny(sourceBlob, kBrowserTokens))
             return false;
 
         auto metadataBlob = ToLowerCopy(info.title + L" " + info.artist + L" " + info.albumTitle);
@@ -129,39 +124,5 @@ namespace lrp::media
     bool ContainsSensitiveKeyword(const std::wstring& lowerBlob)
     {
         return ContainsAny(lowerBlob, kSensitiveKeywords);
-    }
-
-    bool IsBrowserContext(const MediaInfo& info)
-    {
-        auto sourceName = ToLowerCopy(info.sourceName);
-        auto sourceDisplay = ToLowerCopy(info.sourceDisplayName);
-
-        static constexpr std::array<std::wstring_view, 7> kSourceNameTokens{
-            L"chrome", L"msedge", L"edge", L"firefox", L"brave", L"opera", L"vivaldi"
-        };
-
-        return ContainsAny(sourceName, kSourceNameTokens) || ContainsAny(sourceDisplay, kBrowserTokens);
-    }
-
-    bool IsSensitiveMedia(const MediaInfo& info, bool keywordFilterEnabled, bool strictBrowserPrivacy)
-    {
-        auto lower = BuildMediaSearchBlob(info);
-        const bool extensionManaged =
-            lower.find(L"extension:") != std::wstring::npos &&
-            lower.find(L"extension:pending") == std::wstring::npos;
-
-        if (keywordFilterEnabled && ContainsSensitiveKeyword(lower))
-            return true;
-
-        if (IsBrowserContext(info) && !IsTrustedWebService(info) && !extensionManaged)
-        {
-            if (strictBrowserPrivacy)
-                return true;
-
-            const bool likelyRealTrack = !info.title.empty() && (!info.artist.empty() || !info.albumTitle.empty());
-            return !likelyRealTrack;
-        }
-
-        return false;
     }
 }

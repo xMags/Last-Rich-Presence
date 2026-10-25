@@ -1,7 +1,7 @@
 #include "pch.h"
 #include "PresenceManager.h"
 
-#include "media/MediaPrivacyFilter.h"
+#include "media/MediaSourceCatalog.h"
 
 #include <sstream>
 #include <cstdint>
@@ -58,18 +58,10 @@ void PresenceManager::SetShowTimestamps(bool show) { m_showTimestamps = show; }
 void PresenceManager::SetShowPaused(bool show)     { m_showPaused = show; }
 void PresenceManager::SetShowSource(bool show)     { m_showSource = show; }
 void PresenceManager::SetShowIdleStatus(bool show) { m_showIdleStatus = show; }
-void PresenceManager::SetSensitiveKeywordFilter(bool enabled) { m_sensitiveKeywordFilter = enabled; }
-void PresenceManager::SetStrictBrowserPrivacy(bool enabled) { m_strictBrowserPrivacy = enabled; }
 
 void PresenceManager::SetActivityTypeOverride(int type)
 {
     m_activityTypeOverride = IsSupportedActivityType(type) ? type : -1;
-}
-
-void PresenceManager::SetBlockedAppSiteTerms(std::vector<std::wstring> terms)
-{
-    std::lock_guard<std::mutex> lock(m_blockedTermsMutex);
-    m_blockedAppSiteTerms = std::move(terms);
 }
 
 void PresenceManager::SetSuppressBrowserAlbumArt(bool enabled)
@@ -116,6 +108,8 @@ void PresenceManager::SetShowAlbumArt(bool show)
 
 void PresenceManager::UpdateMedia(const MediaInfo& info)
 {
+    // Callers only pass media that already passed the source allowlist and privacy
+    // filters (lrp::media::DecideMedia); anything else arrives as an empty MediaInfo.
     {
         std::lock_guard lock(m_mediaMutex);
         m_lastMedia = info;
@@ -127,41 +121,7 @@ void PresenceManager::UpdateMedia(const MediaInfo& info)
         return;
     }
 
-    bool customBlocked = false;
-    {
-        std::lock_guard<std::mutex> lock(m_blockedTermsMutex);
-        if (!m_blockedAppSiteTerms.empty())
-        {
-            auto lower = lrp::media::BuildMediaSearchBlob(info);
-            customBlocked = lrp::media::MatchesAnyBlockedTerm(lower, m_blockedAppSiteTerms);
-        }
-    }
-
-    bool sensitive = customBlocked || lrp::media::IsSensitiveMedia(
-        info,
-        m_sensitiveKeywordFilter.load(),
-        m_strictBrowserPrivacy.load());
-
-    bool suppressBrowserArt = m_suppressBrowserAlbumArt.load() && lrp::media::IsBrowserContext(info);
-
-    if (sensitive)
-    {
-        ++m_currentRequestID;
-
-        {
-            std::lock_guard lock(m_artMutex);
-            m_artUrl.clear();
-            m_artCacheKey.clear();
-        }
-
-        {
-            std::lock_guard lock(m_artWorkerMutex);
-            m_hasPendingArtJob = false;
-        }
-
-        m_artWorkerCv.notify_one();
-    }
-    else if (suppressBrowserArt)
+    if (m_suppressBrowserAlbumArt.load() && info.browserSession)
     {
         ++m_currentRequestID;
 
@@ -282,53 +242,13 @@ void PresenceManager::BuildAndSendPresence(const MediaInfo& info)
     }
 
     DiscordPresenceData presence;
-    bool customBlocked = false;
-    {
-        std::lock_guard<std::mutex> lock(m_blockedTermsMutex);
-        if (!m_blockedAppSiteTerms.empty())
-        {
-            auto lower = lrp::media::BuildMediaSearchBlob(info);
-            customBlocked = lrp::media::MatchesAnyBlockedTerm(lower, m_blockedAppSiteTerms);
-        }
-    }
-
-    bool sensitive = customBlocked || lrp::media::IsSensitiveMedia(
-        info,
-        m_sensitiveKeywordFilter.load(),
-        m_strictBrowserPrivacy.load());
-
-    if (sensitive)
-    {
-        presence.details = "Hidden content";
-        presence.playing = info.isPlaying;
-        presence.activityType = ResolveActivityTypeOrDefault(m_activityTypeOverride.load(), 3);
-        presence.name = "Private Media";
-
-        std::string state = info.isPlaying ? "Private session" : "Private session - Paused";
-        presence.state = ClampDiscordField(state);
-
-        presence.largeImageKey = "music";
-        presence.largeImageText = "Private Media";
-
-        if (m_showSource)
-        {
-            presence.smallImageKey = "music";
-            presence.smallImageText = "Private";
-        }
-
-        m_discord.UpdatePresence(presence);
-        return;
-    }
-
     presence.details = ClampDiscordField(WideToUtf8(info.title));
     presence.playing = info.isPlaying;
 
-    std::wstring sourceDisplay = info.sourceDisplayName;
-    std::wstring lowerSource = sourceDisplay;
-    for (auto& c : lowerSource) c = towlower(c);
-    bool isVideoSource =
-        (lowerSource == L"youtube") ||
-        (lowerSource == L"twitch");
+    const std::wstring& sourceDisplay = info.sourceDisplayName;
+    const auto* catalogEntry = lrp::media::FindCatalogEntry(info.sourceKey);
+    const bool isVideoSource = catalogEntry && catalogEntry->kind == lrp::media::MediaKind::Video;
+    const auto sourceAssetKey = lrp::media::AssetKeyForSource(info.sourceKey);
 
     // Activity type: 2 = Listening, 3 = Watching, or user override.
     int defaultActivityType = isVideoSource ? 3 : 2;
@@ -354,14 +274,14 @@ void PresenceManager::BuildAndSendPresence(const MediaInfo& info)
     if (m_showSource && !info.sourceDisplayName.empty())
     {
         presence.smallImageText = ClampDiscordField(WideToUtf8(info.sourceDisplayName));
-        presence.smallImageKey = GetPlayerAssetKey(info.sourceDisplayName);
+        presence.smallImageKey = sourceAssetKey;
     }
 
     // Large image: fallback to player icon asset
-    presence.largeImageKey = GetPlayerAssetKey(info.sourceDisplayName);
+    presence.largeImageKey = sourceAssetKey;
 
     // Album art URL overrides large image
-    if (m_showAlbumArt && !(m_suppressBrowserAlbumArt && lrp::media::IsBrowserContext(info)))
+    if (m_showAlbumArt && !(m_suppressBrowserAlbumArt && info.browserSession))
     {
         std::lock_guard lock(m_artMutex);
         if (!m_artUrl.empty())
@@ -798,33 +718,3 @@ std::string PresenceManager::UrlEncode(const std::string& value)
     return encoded;
 }
 
-std::string PresenceManager::GetPlayerAssetKey(const std::wstring& sourceDisplayName)
-{
-    std::wstring lower = sourceDisplayName;
-    for (auto& c : lower) c = towlower(c);
-
-    if (lower == L"spotify") return "spotify";
-    if (lower == L"apple music") return "applemusic";
-    if (lower == L"itunes") return "itunes";
-    if (lower == L"youtube music") return "youtubemusic";
-    if (lower == L"youtube") return "youtube";
-    if (lower == L"twitch") return "twitch";
-    if (lower == L"soundcloud") return "soundcloud";
-    if (lower == L"bandcamp") return "bandcamp";
-    if (lower == L"vlc") return "vlc";
-    if (lower == L"foobar2000") return "foobar";
-    if (lower == L"musicbee") return "musicbee";
-    if (lower == L"aimp") return "aimp";
-    if (lower == L"groove music") return "groove";
-    if (lower == L"tidal") return "tidal";
-    if (lower == L"deezer") return "deezer";
-    if (lower == L"amazon music") return "amazon";
-    if (lower.find(L"chrome") != std::wstring::npos) return "chrome";
-    if (lower.find(L"edge") != std::wstring::npos) return "edge";
-    if (lower.find(L"firefox") != std::wstring::npos) return "firefox";
-    if (lower.find(L"brave") != std::wstring::npos) return "brave";
-    if (lower.find(L"opera") != std::wstring::npos) return "opera";
-    if (lower.find(L"vivaldi") != std::wstring::npos) return "vivaldi";
-
-    return "music";
-}

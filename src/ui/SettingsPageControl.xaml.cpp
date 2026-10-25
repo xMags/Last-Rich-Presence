@@ -84,7 +84,6 @@ namespace winrt::Last_Rich_Presence::implementation
         ProductiveActivityTypeCombo().SelectedIndex(settings.productiveActivityTypeIndex);
 
         SensitiveFilterToggle().IsOn(settings.sensitiveKeywordFilter);
-        StrictBrowserPrivacyToggle().IsOn(settings.strictBrowserPrivacy);
         SuppressBrowserArtToggle().IsOn(settings.suppressBrowserAlbumArt);
         auto currentBlockedTerms = BlockedAppSitesBox().Text();
         m_committedBlockedTermsRaw = settings.blockedAppSitesRaw;
@@ -111,7 +110,6 @@ namespace winrt::Last_Rich_Presence::implementation
         settings.productiveActivityTypeIndex = self->ProductiveActivityTypeCombo().SelectedIndex();
 
         settings.sensitiveKeywordFilter = self->SensitiveFilterToggle().IsOn();
-        settings.strictBrowserPrivacy = self->StrictBrowserPrivacyToggle().IsOn();
         settings.suppressBrowserAlbumArt = self->SuppressBrowserArtToggle().IsOn();
         settings.blockedAppSitesRaw = self->BlockedAppSitesBox().Text();
 

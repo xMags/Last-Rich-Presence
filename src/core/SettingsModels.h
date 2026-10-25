@@ -2,6 +2,7 @@
 
 #include "AppEnums.h"
 #include "TextUtilities.h"
+#include "media/MediaSourcePolicy.h"
 
 #include <cstdint>
 #include <string>
@@ -31,10 +32,11 @@ namespace lrp::settings
         bool showDefaultIdleStatus{ true };
         bool sourceDebugMode{ false };
         bool sensitiveKeywordFilter{ true };
-        bool strictBrowserPrivacy{ false };
         bool suppressBrowserAlbumArt{ false };
         std::wstring blockedAppSiteTermsRaw;
         int activityTypeOverride{ -1 };
+        // Which players, services, and discovered apps may reach Discord.
+        lrp::media::MediaSourcePreferences sources;
     };
 
     struct BehaviorSettings

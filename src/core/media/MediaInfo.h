@@ -15,8 +15,12 @@ struct MediaInfo
     std::wstring albumTitle;
     std::wstring sourceName;        // raw source app id, e.g. "Spotify.exe", "Chrome"
     std::wstring sourceDisplayName; // e.g. "Spotify", "YouTube Music"
-    std::wstring detectedService;   // service picked by scoring rules
-    std::wstring detectionReason;   // winning rule id/name
+    // Allowlist key: catalog key ("spotify"), "app:<id>" for discovered apps, empty for
+    // a browser session until the extension confirms which site it is.
+    std::wstring sourceKey;
+    bool browserSession = false;
+    std::wstring detectedService;   // service the session was attributed to
+    std::wstring detectionReason;   // rule that attributed it, for diagnostics
     int detectionScore = 0;
     bool isPlaying = false;
     std::chrono::seconds position{ 0 };

@@ -17,6 +17,10 @@ namespace winrt::Last_Rich_Presence::implementation
         {
             this->HandleMusicSettingsChanged(settings);
         });
+        MusicPageControlImpl()->SetForgetSourceCallback([this](std::wstring const& key)
+        {
+            this->HandleForgetDiscoveredSource(key);
+        });
 
         ProductivityPageControlImpl()->SetSettingsChangedCallback([this](lrp::ui::ProductivityPageSettings const& settings)
         {

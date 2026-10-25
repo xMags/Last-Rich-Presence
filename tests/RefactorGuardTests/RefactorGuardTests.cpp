@@ -435,8 +435,10 @@ namespace
         settings.media.showAlbumArt = false;
         settings.media.showDefaultIdleStatus = false;
         settings.media.sensitiveKeywordFilter = false;
-        settings.media.strictBrowserPrivacy = true;
         settings.media.suppressBrowserAlbumArt = true;
+        lrp::media::SetCatalogSourceEnabled(settings.media.sources, L"vlc", false);
+        settings.media.sources.discovered.push_back({ L"app:oldplayer", L"Old Player", L"OldPlayer.exe", false, 100 });
+        settings.media.sources.discovered.push_back({ L"app:newplayer", L"New Player", L"NewPlayer.exe", true, 200 });
         settings.media.blockedAppSiteTermsRaw = L"teams.exe;meet.google.com";
         settings.media.activityTypeOverride = 2;
 
@@ -470,6 +472,27 @@ namespace
         Expect(musicSettings.sourceDebugMode, "Music UI binder should project sourceDebugMode.");
         Expect(!musicSettings.showPaused, "Music UI binder should project showPaused.");
         Expect(!musicSettings.showAlbumArt, "Music UI binder should project showAlbumArt.");
+        ExpectEqual(musicSettings.catalogSources.size(), lrp::media::MediaCatalog().size(),
+            "Music UI binder should list every catalog source.");
+        bool sawVlc = false;
+        for (const auto& toggle : musicSettings.catalogSources)
+        {
+            if (toggle.key == L"vlc")
+            {
+                sawVlc = true;
+                Expect(!toggle.enabled, "Music UI binder should project disabled catalog sources.");
+            }
+            else
+            {
+                Expect(toggle.enabled, "Catalog sources default to enabled.");
+            }
+        }
+        Expect(sawVlc, "Music UI binder should include VLC.");
+        ExpectEqual(musicSettings.discoveredSources.size(), size_t(2), "Music UI binder should list discovered sources.");
+        ExpectEqual(musicSettings.discoveredSources.front().key, std::wstring(L"app:newplayer"),
+            "Discovered sources should be listed newest first.");
+        ExpectEqual(musicSettings.discoveredSources.front().detail, std::wstring(L"NewPlayer.exe"),
+            "Discovered rows should show the app id as detail.");
 
         auto shellSettings = lrp::ui::BuildSettingsPageSettings(settings);
         Expect(!shellSettings.closeToTrayOnClose, "Settings UI binder should project close-to-tray.");
@@ -481,7 +504,6 @@ namespace
         ExpectEqual(shellSettings.creativeActivityTypeIndex, 3, "Settings UI binder should map creative activity type.");
         ExpectEqual(shellSettings.productiveActivityTypeIndex, 4, "Settings UI binder should map productive activity type.");
         Expect(!shellSettings.sensitiveKeywordFilter, "Settings UI binder should project keyword filter.");
-        Expect(shellSettings.strictBrowserPrivacy, "Settings UI binder should project strict browser privacy.");
         Expect(shellSettings.suppressBrowserAlbumArt, "Settings UI binder should project browser album art suppression.");
         ExpectEqual(std::wstring(shellSettings.blockedAppSitesRaw.c_str()), std::wstring(L"teams.exe;meet.google.com"),
             "Settings UI binder should project blocked app/site terms.");
@@ -512,6 +534,13 @@ namespace
 
         PersistedSettings applied;
         applied.media.blockedAppSiteTermsRaw = L"keep-existing";
+        applied.media.sources.discovered = settings.media.sources.discovered;
+        applied.media.sources.discovered.push_back({ L"app:latecomer", L"Latecomer", L"Latecomer.exe", false, 300 });
+        for (auto& toggle : musicSettings.discoveredSources)
+        {
+            if (toggle.key == L"app:oldplayer")
+                toggle.enabled = true;
+        }
 
         lrp::ui::ApplyMusicPageSettings(applied, musicSettings);
         lrp::ui::ApplySettingsPageSettings(applied, shellSettings, false);
@@ -523,6 +552,12 @@ namespace
         Expect(applied.media.sourceDebugMode, "Music UI binder should apply sourceDebugMode.");
         Expect(!applied.media.showPaused, "Music UI binder should apply showPaused.");
         Expect(!applied.media.showAlbumArt, "Music UI binder should apply showAlbumArt.");
+        Expect(!lrp::media::IsCatalogSourceEnabled(applied.media.sources, L"vlc"), "Music UI binder should apply catalog toggles.");
+        Expect(lrp::media::IsCatalogSourceEnabled(applied.media.sources, L"spotify"), "Untouched catalog sources stay enabled.");
+        Expect(lrp::media::FindDiscoveredSource(applied.media.sources, L"app:oldplayer")->enabled,
+            "Music UI binder should apply discovered toggles.");
+        Expect(!lrp::media::FindDiscoveredSource(applied.media.sources, L"app:latecomer")->enabled,
+            "Sources the page did not list must be left untouched.");
         ExpectEqual(applied.media.blockedAppSiteTermsRaw, std::wstring(L"keep-existing"),
             "Settings UI binder should preserve blocked terms when Apply-only commit is deferred.");
         Expect(!applied.behavior.closeToTrayOnClose, "Settings UI binder should apply close-to-tray.");

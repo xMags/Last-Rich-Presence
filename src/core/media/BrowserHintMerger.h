@@ -21,51 +21,47 @@ namespace lrp::media
 
     enum class MergeMode
     {
-        DetectorOnly,
-        ExtensionApplied,
-        ExtensionSynthesized,
-        ExtensionPending,
+        DetectorOnly,         // desktop session shown as Windows reports it
+        ExtensionApplied,     // browser session described by a matching extension hint
+        ExtensionSynthesized, // no browser session; media built from the hint alone
         NoMedia
     };
 
-    struct MergeResult
+    // How a hint was matched to a browser session (strongest first).
+    enum class HintMatch
     {
-        MediaInfo media;
-        MergeMode mode{ MergeMode::DetectorOnly };
-        bool extensionConnected{ false };
-        bool hintApplied{ false };
+        None,
+        Strict,              // titles (and artists, when both known) agree
+        Loose,               // high-confidence hint with a compatible duration
+        FreshHighConfidence, // very recent, very confident hint from a known site
+        ServiceOnly          // hint knows the site but not the track
     };
 
     [[nodiscard]] const wchar_t* MergeModeToText(MergeMode mode) noexcept;
 
-    // True when the session's source looks like a web browser.
-    [[nodiscard]] bool IsBrowserMedia(const MediaInfo& info);
+    [[nodiscard]] bool IsStrictHintMatch(const MediaInfo& session, const BrowserHint& hint);
 
-    // Overlays the browser hint on a detector snapshot when the acceptance rules
-    // (strict title match, loose, fresh high-confidence, or service-only) allow it.
-    // Returns true when the hint was applied or synthesized media from nothing.
-    bool ApplyBrowserHintOverride(MediaInfo& info, const BrowserHintSnapshot& hints, const MergeClock& clock);
+    // Strict matching only, or the full rule set. The weaker rules are only safe when
+    // the hint cannot be confused with another browser session.
+    [[nodiscard]] HintMatch MatchHintToBrowserSession(
+        const MediaInfo& session,
+        const BrowserHint& hint,
+        const MergeClock& clock,
+        bool allowWeakMatches);
 
-    // Full merge decision for one detector snapshot.
-    [[nodiscard]] MergeResult ResolveMergePolicy(
-        const MediaInfo& incoming,
-        const BrowserHintSnapshot& hints,
-        const MergeClock& clock);
+    // Overlays the hint's title/artist/album/playback state onto the session, and its
+    // timeline when the two timelines agree or the hint is trustworthy enough.
+    void ApplyHintToBrowserSession(MediaInfo& session, const BrowserHint& hint, HintMatch match, const MergeClock& clock);
+
+    [[nodiscard]] MediaInfo SynthesizeMediaFromHint(const BrowserHint& hint, const MergeClock& clock);
 
     // When the hint and the detector agree on the track but their timelines are wildly
     // apart (both position and duration off by more than 90 s), the detector timeline
     // wins unless the hint is fresh and from a high-trust timeline source.
     void ApplyTimelineDriftFallback(
-        MergeResult& merge,
+        MediaInfo& merged,
         const MediaInfo& detectorInfo,
-        const BrowserHintSnapshot& hints,
-        const MergeClock& clock);
-
-    // While a browser session waits for a matching hint, keep the previous duration and an
-    // extrapolated position when the incoming timeline is obviously noise for the same track.
-    void ApplyPendingTimelineContinuity(
-        MergeResult& merge,
-        const MediaInfo& previousMedia,
+        const BrowserHint& hint,
         const MergeClock& clock);
 
     // Position/duration from a very fresh, matching hint for smooth UI progress.

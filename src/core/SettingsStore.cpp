@@ -4,145 +4,154 @@
 
 #include "SettingsImport.h"
 #include "StartupRegistration.h"
+#include "settings/SettingsJsonCodec.h"
+
+#include <shlobj.h>
+
+#include <ctime>
+#include <fstream>
+#include <iterator>
+#include <system_error>
 
 namespace
 {
-    using winrt::Windows::Storage::ApplicationData;
-    using winrt::Windows::Storage::ApplicationDataContainer;
+    // Same per-user folder the browser native-host manifest already lives under.
+    constexpr wchar_t kAppDataFolderName[] = L"LastProjects\\LastRichPresence";
+    constexpr wchar_t kSettingsFileName[] = L"settings.json";
+    constexpr wchar_t kSettingsTempFileName[] = L"settings.json.tmp";
+    constexpr wchar_t kInvalidSettingsFileName[] = L"settings.invalid.json";
+    constexpr std::uintmax_t kMaxSettingsFileBytes = 1024 * 1024;
 
-    struct StoredBoolValue
-    {
-        bool present{ false };
-        bool valid{ true };
-        bool value{ false };
-    };
-
-    struct StoredStringValue
-    {
-        bool present{ false };
-        bool valid{ true };
-        std::wstring value;
-    };
-
-    void AppendIssue(
-        std::vector<lrp::settings::SettingsIssue>& issues,
-        const wchar_t* key,
-        const wchar_t* message)
+    void AppendIssue(std::vector<lrp::settings::SettingsIssue>& issues, const wchar_t* key, const wchar_t* message)
     {
         issues.push_back({ key, message });
     }
 
-    StoredBoolValue ReadStoredBool(ApplicationDataContainer const& container, const wchar_t* key)
+    std::wstring Utf8ToWide(const std::string& utf8)
     {
-        StoredBoolValue result{};
-        auto value = container.Values().TryLookup(key);
-        if (!value)
-            return result;
+        if (utf8.empty())
+            return {};
 
-        result.present = true;
+        const auto length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8.data(), static_cast<int>(utf8.size()), nullptr, 0);
+        if (length <= 0)
+            return {};
+
+        std::wstring wide(static_cast<size_t>(length), L'\0');
+        MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8.data(), static_cast<int>(utf8.size()), wide.data(), length);
+        return wide;
+    }
+
+    std::string WideToUtf8(const std::wstring& wide)
+    {
+        if (wide.empty())
+            return {};
+
+        const auto length = WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()), nullptr, 0, nullptr, nullptr);
+        if (length <= 0)
+            return {};
+
+        std::string utf8(static_cast<size_t>(length), '\0');
+        WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()), utf8.data(), length, nullptr, nullptr);
+        return utf8;
+    }
+
+    std::wstring UtcTimestamp()
+    {
+        std::time_t now = std::time(nullptr);
+        std::tm utcTime{};
+        gmtime_s(&utcTime, &now);
+
+        wchar_t buffer[32]{};
+        wcsftime(buffer, 32, L"%Y-%m-%dT%H:%M:%SZ", &utcTime);
+        return buffer;
+    }
+
+    // Reads the pre-3.0 settings, which only ever persisted for packaged (MSIX) builds:
+    // the WinRT LocalSettings container throws without package identity. The stored keys
+    // are the same flat keys the JSON codec understands, so they go through the same parser.
+    bool TryReadLegacyLocalSettings(
+        const lrp::settings::PersistedSettings& base,
+        lrp::settings::PersistedSettings& settingsOut,
+        std::vector<lrp::settings::SettingsIssue>& issues)
+    {
+        if (!lrp::startup::HasPackageIdentity())
+            return false;
 
         try
         {
-            result.value = winrt::unbox_value<bool>(value);
+            auto values = winrt::Windows::Storage::ApplicationData::Current().LocalSettings().Values();
+            if (values.Size() == 0)
+                return false;
+
+            lrp::settings::ImportedSettingMap imported;
+            for (const auto& pair : values)
+            {
+                const auto key = std::wstring(pair.Key().c_str());
+                const auto value = pair.Value();
+                if (auto boolValue = value.try_as<winrt::Windows::Foundation::IReference<bool>>())
+                    imported[key] = boolValue.Value();
+                else if (auto stringValue = value.try_as<winrt::Windows::Foundation::IReference<winrt::hstring>>())
+                    imported[key] = std::wstring(stringValue.Value().c_str());
+            }
+
+            auto parsed = lrp::settings::ParseImportedSettings(imported, base);
+            settingsOut = std::move(parsed.settings);
+            issues.insert(issues.end(), parsed.issues.begin(), parsed.issues.end());
+            return true;
         }
         catch (...)
         {
-            result.valid = false;
+            AppendIssue(issues, L"LegacySettings", L"Could not read settings from the previous version's store.");
+            return false;
         }
-
-        return result;
     }
 
-    StoredStringValue ReadStoredString(ApplicationDataContainer const& container, const wchar_t* key)
+    // Writes to a temp file first and swaps it in, so a crash mid-write can never leave a
+    // truncated settings.json behind.
+    bool WriteFileAtomically(const std::filesystem::path& target, const std::filesystem::path& temp, const std::string& bytes)
     {
-        StoredStringValue result{};
-        auto value = container.Values().TryLookup(key);
-        if (!value)
-            return result;
-
-        result.present = true;
-
-        try
         {
-            result.value = std::wstring(winrt::unbox_value<winrt::hstring>(value).c_str());
-        }
-        catch (...)
-        {
-            result.valid = false;
+            std::ofstream out(temp, std::ios::out | std::ios::trunc | std::ios::binary);
+            if (!out)
+                return false;
+            out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+            out.flush();
+            if (!out.good())
+                return false;
         }
 
-        return result;
-    }
-
-    void ApplyStoredBoolSetting(
-        ApplicationDataContainer const& localSettings,
-        const wchar_t* key,
-        bool& target,
-        std::vector<lrp::settings::SettingsIssue>& issues)
-    {
-        auto stored = ReadStoredBool(localSettings, key);
-        if (!stored.present)
-            return;
-
-        if (!stored.valid)
+        if (!MoveFileExW(temp.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
         {
-            AppendIssue(issues, key, L"Stored value is not a boolean; kept the current default.");
-            return;
+            std::error_code ignored;
+            std::filesystem::remove(temp, ignored);
+            return false;
         }
-
-        target = stored.value;
-    }
-
-    void ApplyStoredStringSetting(
-        ApplicationDataContainer const& localSettings,
-        const wchar_t* key,
-        std::wstring& target,
-        std::vector<lrp::settings::SettingsIssue>& issues)
-    {
-        auto stored = ReadStoredString(localSettings, key);
-        if (!stored.present)
-            return;
-
-        if (!stored.valid)
-        {
-            AppendIssue(issues, key, L"Stored value is not a string; kept the current default.");
-            return;
-        }
-
-        target = std::move(stored.value);
-    }
-
-    template <typename TValue, typename TTryParse>
-    void ApplyStoredParsedStringSetting(
-        ApplicationDataContainer const& localSettings,
-        const wchar_t* key,
-        TValue& target,
-        TTryParse tryParse,
-        std::vector<lrp::settings::SettingsIssue>& issues)
-    {
-        auto stored = ReadStoredString(localSettings, key);
-        if (!stored.present)
-            return;
-
-        if (!stored.valid)
-        {
-            AppendIssue(issues, key, L"Stored value is not a string; kept the current default.");
-            return;
-        }
-
-        TValue parsed{};
-        if (!tryParse(stored.value, parsed))
-        {
-            AppendIssue(issues, key, L"Stored value is not recognized; kept the current default.");
-            return;
-        }
-
-        target = parsed;
+        return true;
     }
 }
 
 namespace lrp::settings
 {
+    std::filesystem::path GetAppDataDirectory()
+    {
+        PWSTR rawPath = nullptr;
+        if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, KF_FLAG_CREATE, nullptr, &rawPath)) || !rawPath)
+        {
+            CoTaskMemFree(rawPath);
+            return {};
+        }
+
+        std::filesystem::path directory = std::filesystem::path(rawPath) / kAppDataFolderName;
+        CoTaskMemFree(rawPath);
+
+        std::error_code ec;
+        std::filesystem::create_directories(directory, ec);
+        if (ec)
+            return {};
+
+        return directory;
+    }
+
     SettingsLoadResult LoadPersistedSettingsWithResult()
     {
         SettingsLoadResult result{};
@@ -159,154 +168,45 @@ namespace lrp::settings
             registryOverrides.showDefaultIdleStatus);
 
         const bool actualRunStartupEnabled = startup::IsRunStartupEnabledForCurrentExecutable();
+        const PersistedSettings defaults{};
 
-        try
+        const auto directory = GetAppDataDirectory();
+        const auto settingsPath = directory.empty() ? std::filesystem::path{} : directory / kSettingsFileName;
+
+        std::error_code ec;
+        if (!settingsPath.empty() && std::filesystem::exists(settingsPath, ec))
         {
-            auto localSettings = ApplicationData::Current().LocalSettings();
+            const auto size = std::filesystem::file_size(settingsPath, ec);
+            bool loaded = false;
+            if (!ec && size <= kMaxSettingsFileBytes)
+            {
+                std::ifstream in(settingsPath, std::ios::in | std::ios::binary);
+                std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+                auto parsed = ParseSettingsJson(Utf8ToWide(bytes), defaults);
+                result.issues.insert(result.issues.end(), parsed.issues.begin(), parsed.issues.end());
+                if (parsed.parsed)
+                {
+                    result.settings = std::move(parsed.settings);
+                    loaded = true;
+                }
+            }
 
-            ApplyStoredBoolSetting(localSettings, L"ShowTimestamps", result.settings.media.showTimestamps, result.issues);
-            ApplyStoredBoolSetting(localSettings, L"ShowSourceApp", result.settings.media.showSource, result.issues);
-            ApplyStoredBoolSetting(localSettings, L"SourceDebugMode", result.settings.media.sourceDebugMode, result.issues);
-            ApplyStoredBoolSetting(localSettings, L"ShowPaused", result.settings.media.showPaused, result.issues);
-            ApplyStoredBoolSetting(localSettings, L"ShowAlbumArt", result.settings.media.showAlbumArt, result.issues);
-            ApplyStoredBoolSetting(localSettings, L"ShowDefaultIdleStatus", result.settings.media.showDefaultIdleStatus, result.issues);
-            ApplyStoredBoolSetting(localSettings, L"SensitiveKeywordFilter", result.settings.media.sensitiveKeywordFilter, result.issues);
-            ApplyStoredBoolSetting(localSettings, L"StrictBrowserPrivacy", result.settings.media.strictBrowserPrivacy, result.issues);
-            ApplyStoredBoolSetting(localSettings, L"SuppressBrowserAlbumArt", result.settings.media.suppressBrowserAlbumArt, result.issues);
-            ApplyStoredStringSetting(localSettings, L"BlockedAppSiteTerms", result.settings.media.blockedAppSiteTermsRaw, result.issues);
-
-            ApplyStoredBoolSetting(localSettings, L"RichPresenceEnabled", result.settings.behavior.richPresenceEnabled, result.issues);
-            ApplyStoredBoolSetting(localSettings, L"CloseToTrayOnClose", result.settings.behavior.closeToTrayOnClose, result.issues);
-            ApplyStoredBoolSetting(localSettings, L"LaunchOnStartup", result.settings.behavior.launchOnStartup, result.issues);
-            ApplyStoredBoolSetting(localSettings, L"StartMinimizedToTray", result.settings.behavior.startMinimizedToTray, result.issues);
-            ApplyStoredBoolSetting(localSettings, L"TrayLeftClickToggles", result.settings.behavior.trayLeftClickToggles, result.issues);
-
-            ApplyStoredParsedStringSetting(
-                localSettings,
-                L"ThemeMode",
-                result.settings.behavior.themeMode,
-                [](const std::wstring& value, AppThemeMode& parsedOut)
-                {
-                    return TryParseThemeMode(value, parsedOut);
-                },
-                result.issues);
-            ApplyStoredParsedStringSetting(
-                localSettings,
-                L"MediaActivityType",
-                result.settings.media.activityTypeOverride,
-                [](const std::wstring& value, int& parsedOut)
-                {
-                    return TryParseActivityTypeOverride(value, parsedOut);
-                },
-                result.issues);
-
-            ApplyStoredBoolSetting(localSettings, L"ProductiveEnabled", result.settings.productive.enabled, result.issues);
-            ApplyStoredParsedStringSetting(
-                localSettings,
-                L"ProductiveDetectionMode",
-                result.settings.productive.detectionMode,
-                [](const std::wstring& value, ProductiveDetectionMode& parsedOut)
-                {
-                    return TryParseProductiveDetectionMode(value, parsedOut);
-                },
-                result.issues);
-            ApplyStoredBoolSetting(localSettings, L"ProductiveShowProjectName", result.settings.productive.showProjectName, result.issues);
-            ApplyStoredParsedStringSetting(
-                localSettings,
-                L"ProductiveActivityType",
-                result.settings.productive.activityTypeOverride,
-                [](const std::wstring& value, int& parsedOut)
-                {
-                    return TryParseActivityTypeOverride(value, parsedOut);
-                },
-                result.issues);
-            ApplyStoredBoolSetting(localSettings, L"ProductiveAppWordEnabled", result.settings.productive.wordEnabled, result.issues);
-            ApplyStoredBoolSetting(localSettings, L"ProductiveAppExcelEnabled", result.settings.productive.excelEnabled, result.issues);
-            ApplyStoredBoolSetting(localSettings, L"ProductiveAppPowerPointEnabled", result.settings.productive.powerPointEnabled, result.issues);
-            ApplyStoredBoolSetting(localSettings, L"ProductiveAppOneNoteEnabled", result.settings.productive.oneNoteEnabled, result.issues);
-            ApplyStoredBoolSetting(localSettings, L"ProductiveAppAccessEnabled", result.settings.productive.accessEnabled, result.issues);
-            ApplyStoredBoolSetting(localSettings, L"ProductiveAppPublisherEnabled", result.settings.productive.publisherEnabled, result.issues);
-            ApplyStoredBoolSetting(localSettings, L"ProductiveAppVisioEnabled", result.settings.productive.visioEnabled, result.issues);
-            ApplyStoredBoolSetting(localSettings, L"ProductiveAppProjectEnabled", result.settings.productive.projectEnabled, result.issues);
-            ApplyStoredBoolSetting(localSettings, L"ProductiveAppCodexEnabled", result.settings.productive.codexEnabled, result.issues);
-
-            ApplyStoredBoolSetting(localSettings, L"CreativeEnabled", result.settings.creative.enabled, result.issues);
-            ApplyStoredParsedStringSetting(
-                localSettings,
-                L"CreativePriority",
-                result.settings.creative.priority,
-                [](const std::wstring& value, CreativePriorityMode& parsedOut)
-                {
-                    return TryParseCreativePriorityMode(value, parsedOut);
-                },
-                result.issues);
-            ApplyStoredParsedStringSetting(
-                localSettings,
-                L"CreativeDetectionMode",
-                result.settings.creative.detectionMode,
-                [](const std::wstring& value, CreativeDetectionMode& parsedOut)
-                {
-                    return TryParseCreativeDetectionMode(value, parsedOut);
-                },
-                result.issues);
-            ApplyStoredBoolSetting(localSettings, L"CreativeShowProjectName", result.settings.creative.showProjectName, result.issues);
-            ApplyStoredBoolSetting(localSettings, L"CreativeShowWindowTitle", result.settings.creative.showWindowTitle, result.issues);
-            ApplyStoredParsedStringSetting(
-                localSettings,
-                L"CreativeActivityType",
-                result.settings.creative.activityTypeOverride,
-                [](const std::wstring& value, int& parsedOut)
-                {
-                    return TryParseActivityTypeOverride(value, parsedOut);
-                },
-                result.issues);
-            ApplyStoredBoolSetting(localSettings, L"CreativeAppPhotoshopEnabled", result.settings.creative.photoshopEnabled, result.issues);
-            ApplyStoredBoolSetting(localSettings, L"CreativeAppIllustratorEnabled", result.settings.creative.illustratorEnabled, result.issues);
-            ApplyStoredBoolSetting(localSettings, L"CreativeAppPremiereEnabled", result.settings.creative.premiereEnabled, result.issues);
-            ApplyStoredBoolSetting(localSettings, L"CreativeAppAfterEffectsEnabled", result.settings.creative.afterEffectsEnabled, result.issues);
-            ApplyStoredBoolSetting(localSettings, L"CreativeAppInDesignEnabled", result.settings.creative.inDesignEnabled, result.issues);
-            ApplyStoredBoolSetting(localSettings, L"CreativeAppAuditionEnabled", result.settings.creative.auditionEnabled, result.issues);
-            ApplyStoredBoolSetting(localSettings, L"CreativeAppMediaEncoderEnabled", result.settings.creative.mediaEncoderEnabled, result.issues);
-            ApplyStoredBoolSetting(localSettings, L"CreativeAppLightroomEnabled", result.settings.creative.lightroomEnabled, result.issues);
-            ApplyStoredBoolSetting(localSettings, L"CreativeAppLightroomClassicEnabled", result.settings.creative.lightroomClassicEnabled, result.issues);
-            ApplyStoredBoolSetting(localSettings, L"CreativeAppInCopyEnabled", result.settings.creative.inCopyEnabled, result.issues);
-            ApplyStoredBoolSetting(localSettings, L"CreativeAppDreamweaverEnabled", result.settings.creative.dreamweaverEnabled, result.issues);
-            ApplyStoredBoolSetting(localSettings, L"CreativeAppAnimateEnabled", result.settings.creative.animateEnabled, result.issues);
-            ApplyStoredBoolSetting(localSettings, L"CreativeAppXdEnabled", result.settings.creative.xdEnabled, result.issues);
-            ApplyStoredBoolSetting(localSettings, L"CreativeAppBridgeEnabled", result.settings.creative.bridgeEnabled, result.issues);
-            ApplyStoredBoolSetting(localSettings, L"CreativeAppCharacterAnimatorEnabled", result.settings.creative.characterAnimatorEnabled, result.issues);
-            ApplyStoredBoolSetting(localSettings, L"CreativeAppFrescoEnabled", result.settings.creative.frescoEnabled, result.issues);
-            ApplyStoredBoolSetting(localSettings, L"CreativeAppDimensionEnabled", result.settings.creative.dimensionEnabled, result.issues);
-            ApplyStoredBoolSetting(localSettings, L"CreativeAppSubstanceEnabled", result.settings.creative.substanceEnabled, result.issues);
-            ApplyStoredBoolSetting(localSettings, L"CreativeAppAcrobatEnabled", result.settings.creative.acrobatEnabled, result.issues);
-            ApplyStoredBoolSetting(localSettings, L"CreativeAppOtherAdobeEnabled", result.settings.creative.otherAdobeEnabled, result.issues);
-            ApplyStoredParsedStringSetting(
-                localSettings,
-                L"CreativePrivacyMode",
-                result.settings.creative.privacyMode,
-                [](const std::wstring& value, CreativePrivacyMode& parsedOut)
-                {
-                    return TryParseCreativePrivacyMode(value, parsedOut);
-                },
-                result.issues);
-            ApplyStoredParsedStringSetting(
-                localSettings,
-                L"CreativeIdleBehavior",
-                result.settings.creative.idleBehavior,
-                [](const std::wstring& value, CreativeIdleBehavior& parsedOut)
-                {
-                    return TryParseCreativeIdleBehavior(value, parsedOut);
-                },
-                result.issues);
+            if (!loaded)
+            {
+                // Keep the unreadable file for the user instead of overwriting it on the next save.
+                const auto invalidPath = directory / kInvalidSettingsFileName;
+                std::filesystem::copy_file(settingsPath, invalidPath, std::filesystem::copy_options::overwrite_existing, ec);
+                AppendIssue(result.issues, L"Settings",
+                    L"settings.json could not be read; using defaults. The unreadable file was kept as settings.invalid.json.");
+                result.settings = defaults;
+            }
         }
-        catch (...)
+        else if (TryReadLegacyLocalSettings(defaults, result.settings, result.issues))
         {
-            AppendIssue(
-                result.issues,
-                L"LocalSettings",
-                L"Failed to access the local settings store; using defaults with any registry-backed overrides.");
+            result.migratedFromLegacyStore = true;
         }
 
+        SanitizeMediaSourcePreferences(result.settings.media.sources);
         ApplyRegistryPreferenceOverrides(result.settings, registryOverrides, actualRunStartupEnabled);
         return result;
     }
@@ -315,101 +215,37 @@ namespace lrp::settings
     {
         SettingsSaveResult result{};
 
-        try
+        const auto directory = GetAppDataDirectory();
+        if (directory.empty())
         {
-            auto localSettings = ApplicationData::Current().LocalSettings();
-            auto values = localSettings.Values();
-
-            values.Insert(L"ShowTimestamps", winrt::box_value(settings.media.showTimestamps));
-            values.Insert(L"ShowSourceApp", winrt::box_value(settings.media.showSource));
-            values.Insert(L"SourceDebugMode", winrt::box_value(settings.media.sourceDebugMode));
-            values.Insert(L"ShowPaused", winrt::box_value(settings.media.showPaused));
-            values.Insert(L"ShowAlbumArt", winrt::box_value(settings.media.showAlbumArt));
-            values.Insert(L"ShowDefaultIdleStatus", winrt::box_value(settings.media.showDefaultIdleStatus));
-            values.Insert(L"RichPresenceEnabled", winrt::box_value(settings.behavior.richPresenceEnabled));
-            values.Insert(L"CloseToTrayOnClose", winrt::box_value(settings.behavior.closeToTrayOnClose));
-            values.Insert(L"LaunchOnStartup", winrt::box_value(settings.behavior.launchOnStartup));
-            values.Insert(L"StartMinimizedToTray", winrt::box_value(settings.behavior.startMinimizedToTray));
-            values.Insert(L"TrayLeftClickToggles", winrt::box_value(settings.behavior.trayLeftClickToggles));
-            values.Insert(L"SensitiveKeywordFilter", winrt::box_value(settings.media.sensitiveKeywordFilter));
-            values.Insert(L"StrictBrowserPrivacy", winrt::box_value(settings.media.strictBrowserPrivacy));
-            values.Insert(L"SuppressBrowserAlbumArt", winrt::box_value(settings.media.suppressBrowserAlbumArt));
-            values.Insert(L"ThemeMode", winrt::box_value(winrt::hstring(ToSettingString(settings.behavior.themeMode))));
-            values.Insert(L"BlockedAppSiteTerms", winrt::box_value(winrt::hstring(settings.media.blockedAppSiteTermsRaw)));
-            values.Insert(L"MediaActivityType", winrt::box_value(winrt::hstring(ToSettingStringActivityTypeOverride(settings.media.activityTypeOverride))));
-            values.Insert(L"CreativeActivityType", winrt::box_value(winrt::hstring(ToSettingStringActivityTypeOverride(settings.creative.activityTypeOverride))));
-            values.Insert(L"ProductiveActivityType", winrt::box_value(winrt::hstring(ToSettingStringActivityTypeOverride(settings.productive.activityTypeOverride))));
-
-            values.Insert(L"ProductiveEnabled", winrt::box_value(settings.productive.enabled));
-            values.Insert(L"ProductiveDetectionMode", winrt::box_value(winrt::hstring(ToSettingString(settings.productive.detectionMode))));
-            values.Insert(L"ProductiveShowProjectName", winrt::box_value(settings.productive.showProjectName));
-            values.Insert(L"ProductiveAppWordEnabled", winrt::box_value(settings.productive.wordEnabled));
-            values.Insert(L"ProductiveAppExcelEnabled", winrt::box_value(settings.productive.excelEnabled));
-            values.Insert(L"ProductiveAppPowerPointEnabled", winrt::box_value(settings.productive.powerPointEnabled));
-            values.Insert(L"ProductiveAppOneNoteEnabled", winrt::box_value(settings.productive.oneNoteEnabled));
-            values.Insert(L"ProductiveAppAccessEnabled", winrt::box_value(settings.productive.accessEnabled));
-            values.Insert(L"ProductiveAppPublisherEnabled", winrt::box_value(settings.productive.publisherEnabled));
-            values.Insert(L"ProductiveAppVisioEnabled", winrt::box_value(settings.productive.visioEnabled));
-            values.Insert(L"ProductiveAppProjectEnabled", winrt::box_value(settings.productive.projectEnabled));
-            values.Insert(L"ProductiveAppCodexEnabled", winrt::box_value(settings.productive.codexEnabled));
-
-            values.Insert(L"CreativeEnabled", winrt::box_value(settings.creative.enabled));
-            values.Insert(L"CreativePriority", winrt::box_value(winrt::hstring(ToSettingString(settings.creative.priority))));
-            values.Insert(L"CreativeDetectionMode", winrt::box_value(winrt::hstring(ToSettingString(settings.creative.detectionMode))));
-            values.Insert(L"CreativeShowProjectName", winrt::box_value(settings.creative.showProjectName));
-            values.Insert(L"CreativeShowWindowTitle", winrt::box_value(settings.creative.showWindowTitle));
-            values.Insert(L"CreativeAppPhotoshopEnabled", winrt::box_value(settings.creative.photoshopEnabled));
-            values.Insert(L"CreativeAppIllustratorEnabled", winrt::box_value(settings.creative.illustratorEnabled));
-            values.Insert(L"CreativeAppPremiereEnabled", winrt::box_value(settings.creative.premiereEnabled));
-            values.Insert(L"CreativeAppAfterEffectsEnabled", winrt::box_value(settings.creative.afterEffectsEnabled));
-            values.Insert(L"CreativeAppInDesignEnabled", winrt::box_value(settings.creative.inDesignEnabled));
-            values.Insert(L"CreativeAppAuditionEnabled", winrt::box_value(settings.creative.auditionEnabled));
-            values.Insert(L"CreativeAppMediaEncoderEnabled", winrt::box_value(settings.creative.mediaEncoderEnabled));
-            values.Insert(L"CreativeAppLightroomEnabled", winrt::box_value(settings.creative.lightroomEnabled));
-            values.Insert(L"CreativeAppLightroomClassicEnabled", winrt::box_value(settings.creative.lightroomClassicEnabled));
-            values.Insert(L"CreativeAppInCopyEnabled", winrt::box_value(settings.creative.inCopyEnabled));
-            values.Insert(L"CreativeAppDreamweaverEnabled", winrt::box_value(settings.creative.dreamweaverEnabled));
-            values.Insert(L"CreativeAppAnimateEnabled", winrt::box_value(settings.creative.animateEnabled));
-            values.Insert(L"CreativeAppXdEnabled", winrt::box_value(settings.creative.xdEnabled));
-            values.Insert(L"CreativeAppBridgeEnabled", winrt::box_value(settings.creative.bridgeEnabled));
-            values.Insert(L"CreativeAppCharacterAnimatorEnabled", winrt::box_value(settings.creative.characterAnimatorEnabled));
-            values.Insert(L"CreativeAppFrescoEnabled", winrt::box_value(settings.creative.frescoEnabled));
-            values.Insert(L"CreativeAppDimensionEnabled", winrt::box_value(settings.creative.dimensionEnabled));
-            values.Insert(L"CreativeAppSubstanceEnabled", winrt::box_value(settings.creative.substanceEnabled));
-            values.Insert(L"CreativeAppAcrobatEnabled", winrt::box_value(settings.creative.acrobatEnabled));
-            values.Insert(L"CreativeAppOtherAdobeEnabled", winrt::box_value(settings.creative.otherAdobeEnabled));
-            values.Insert(L"CreativePrivacyMode", winrt::box_value(winrt::hstring(ToSettingString(settings.creative.privacyMode))));
-            values.Insert(L"CreativeIdleBehavior", winrt::box_value(winrt::hstring(ToSettingString(settings.creative.idleBehavior))));
+            result.fileSucceeded = false;
+            AppendIssue(result.issues, L"Settings", L"Could not open the settings folder; settings were not saved.");
         }
-        catch (...)
+        else
         {
-            result.localSettingsSucceeded = false;
-            AppendIssue(
-                result.issues,
-                L"LocalSettings",
-                L"Failed to write one or more local settings values; some settings may not persist.");
+            try
+            {
+                const auto bytes = WideToUtf8(SerializeSettingsJson(settings, UtcTimestamp()));
+                result.fileSucceeded = WriteFileAtomically(directory / kSettingsFileName, directory / kSettingsTempFileName, bytes);
+            }
+            catch (...)
+            {
+                result.fileSucceeded = false;
+            }
+
+            if (!result.fileSucceeded)
+                AppendIssue(result.issues, L"Settings", L"Failed to write settings.json; changes may not persist.");
         }
 
-        if (!result.localSettingsSucceeded)
-        {
-            result.registrySucceeded = false;
-            AppendIssue(
-                result.issues,
-                L"RegistryBackedPreferences",
-                L"Skipped registry-backed preference writes because the local settings save failed.");
-            return result;
-        }
-
+        // Registry copies let App startup (before settings load) honour start-minimized,
+        // and keep launch-on-startup consistent with the Run key.
         auto writeRegistryBool = [&](const wchar_t* key, bool value)
         {
             if (startup::WriteUserPreferenceBool(key, value))
                 return;
 
             result.registrySucceeded = false;
-            AppendIssue(
-                result.issues,
-                key,
-                L"Failed to write the registry-backed preference.");
+            AppendIssue(result.issues, key, L"Failed to write the registry-backed preference.");
         };
 
         writeRegistryBool(startup::kLaunchOnStartupRegistryValueName, settings.behavior.launchOnStartup);
@@ -417,15 +253,5 @@ namespace lrp::settings
         writeRegistryBool(startup::kShowDefaultIdleStatusRegistryValueName, settings.media.showDefaultIdleStatus);
 
         return result;
-    }
-
-    PersistedSettings LoadPersistedSettings()
-    {
-        return LoadPersistedSettingsWithResult().settings;
-    }
-
-    void SavePersistedSettings(const PersistedSettings& settings)
-    {
-        (void)SavePersistedSettingsWithResult(settings);
     }
 }

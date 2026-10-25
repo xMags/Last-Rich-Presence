@@ -33,12 +33,29 @@ namespace
         return left.empty() || right.empty() || lrp::TitlesLikelyMatch(left, right);
     }
 
-    std::wstring BuildExtensionReason(const BrowserHint& hint)
+    bool HasSiteIdentity(const BrowserHint& hint)
+    {
+        return !hint.siteKey.empty() || !hint.pageHost.empty();
+    }
+
+    std::chrono::seconds HintAge(const BrowserHint& hint, const lrp::media::MergeClock& clock)
+    {
+        return std::chrono::duration_cast<std::chrono::seconds>(clock.steadyNow - hint.updatedAt);
+    }
+
+    void AttributeToHint(MediaInfo& info, const BrowserHint& hint)
     {
         auto reason = hint.rule.empty() ? std::wstring(L"browser-hint") : hint.rule;
         if (!hint.siteKey.empty())
             reason += L"@" + hint.siteKey;
-        return L"extension:" + reason;
+
+        info.sourceDisplayName = hint.service;
+        if (info.sourceName.empty() && !hint.pageHost.empty())
+            info.sourceName = hint.pageHost;
+        info.detectedService = hint.service;
+        info.detectionReason = L"extension:" + reason;
+        info.detectionScore = (hint.confidence > 0) ? hint.confidence : 100;
+        info.browserSession = true;
     }
 }
 
@@ -51,105 +68,55 @@ namespace lrp::media
         case MergeMode::DetectorOnly: return L"detector";
         case MergeMode::ExtensionApplied: return L"extension-applied";
         case MergeMode::ExtensionSynthesized: return L"extension-synthesized";
-        case MergeMode::ExtensionPending: return L"extension-pending";
         case MergeMode::NoMedia: return L"no-media";
         default: return L"unknown";
         }
     }
 
-    bool IsBrowserMedia(const MediaInfo& info)
+    bool IsStrictHintMatch(const MediaInfo& session, const BrowserHint& hint)
     {
-        auto source = ToLowerCopy(info.sourceName + L" " + info.sourceDisplayName);
         return
-            source.find(L"chrome") != std::wstring::npos ||
-            source.find(L"edge") != std::wstring::npos ||
-            source.find(L"firefox") != std::wstring::npos ||
-            source.find(L"brave") != std::wstring::npos ||
-            source.find(L"opera") != std::wstring::npos ||
-            source.find(L"vivaldi") != std::wstring::npos ||
-            source.find(L"web player") != std::wstring::npos;
+            !hint.title.empty() &&
+            TitlesLikelyMatch(session.title, hint.title) &&
+            ArtistsCompatible(hint.artist, session.artist);
     }
 
-    bool ApplyBrowserHintOverride(MediaInfo& info, const BrowserHintSnapshot& hints, const MergeClock& clock)
+    HintMatch MatchHintToBrowserSession(
+        const MediaInfo& session,
+        const BrowserHint& hint,
+        const MergeClock& clock,
+        bool allowWeakMatches)
     {
-        auto freshHint = hints.FreshHint();
-        if (!freshHint)
-            return false;
+        if (IsStrictHintMatch(session, hint))
+            return HintMatch::Strict;
 
-        const auto& hint = *freshHint;
-
-        if (info.title.empty())
-        {
-            const bool sourceLooksBrowserOrUnknown =
-                info.sourceName.empty() ||
-                info.sourceDisplayName.empty() ||
-                IsBrowserMedia(info);
-
-            if (!sourceLooksBrowserOrUnknown || hint.title.empty())
-                return false;
-
-            info.title = hint.title;
-            if (info.artist.empty()) info.artist = hint.artist;
-            if (info.albumTitle.empty()) info.albumTitle = hint.album;
-
-            auto lowerSource = ToLowerCopy(info.sourceDisplayName);
-            if (info.sourceDisplayName.empty() || lowerSource == L"web player")
-                info.sourceDisplayName = hint.service;
-
-            if (info.sourceName.empty() && !hint.pageHost.empty())
-                info.sourceName = hint.pageHost;
-
-            info.detectedService = hint.service;
-            info.detectionReason = BuildExtensionReason(hint);
-            info.detectionScore = (hint.confidence > 0) ? hint.confidence : 100;
-
-            info.isPlaying = hint.isPlaying;
-            if (hint.positionSeconds >= 0)
-                info.position = std::chrono::seconds(hint.positionSeconds);
-            if (hint.durationSeconds > 0)
-                info.duration = std::chrono::seconds(hint.durationSeconds);
-            if (info.isPlaying)
-                info.startTime = clock.systemNow - info.position;
-
-            return true;
-        }
-
-        if (!IsBrowserMedia(info))
-            return false;
+        if (!allowWeakMatches)
+            return HintMatch::None;
 
         const bool titleAvailable = !hint.title.empty();
-        const bool titleMatch = titleAvailable && TitlesLikelyMatch(info.title, hint.title);
-        const bool artistMatch = ArtistsCompatible(hint.artist, info.artist);
-
-        const bool durationAvailable = hint.durationSeconds > 0;
         const bool nearDuration =
-            !durationAvailable ||
-            static_cast<int>(info.duration.count()) <= 0 ||
-            std::abs(static_cast<int>(info.duration.count()) - hint.durationSeconds) <= 8;
+            hint.durationSeconds <= 0 ||
+            static_cast<int>(session.duration.count()) <= 0 ||
+            std::abs(static_cast<int>(session.duration.count()) - hint.durationSeconds) <= 8;
 
-        const auto hintAge = std::chrono::duration_cast<std::chrono::seconds>(clock.steadyNow - hint.updatedAt);
+        if (titleAvailable && hint.confidence >= 85 && nearDuration)
+            return HintMatch::Loose;
 
-        const auto lowerSource = ToLowerCopy(info.sourceDisplayName);
-        const bool weakEligible = lowerSource.empty() || lowerSource == L"web player";
-        const bool hasSiteIdentity = !hint.siteKey.empty() || !hint.pageHost.empty();
+        if (titleAvailable && hint.confidence >= 95 && HintAge(hint, clock) <= std::chrono::seconds(6) && HasSiteIdentity(hint))
+            return HintMatch::FreshHighConfidence;
 
-        const bool strictAccepted = titleMatch && artistMatch;
-        const bool looseAccepted = titleAvailable && weakEligible && hint.confidence >= 85 && nearDuration;
-        const bool freshHighConfidenceAccepted =
-            titleAvailable &&
-            hint.confidence >= 95 &&
-            hintAge <= std::chrono::seconds(6) &&
-            hasSiteIdentity;
-        const bool serviceOnlyAccepted =
-            !titleAvailable &&
-            weakEligible &&
-            hint.confidence >= 90 &&
-            hasSiteIdentity;
+        if (!titleAvailable && hint.confidence >= 90 && HasSiteIdentity(hint))
+            return HintMatch::ServiceOnly;
 
-        if (!(strictAccepted || looseAccepted || freshHighConfidenceAccepted || serviceOnlyAccepted))
-            return false;
+        return HintMatch::None;
+    }
 
-        if (titleAvailable && (strictAccepted || looseAccepted || freshHighConfidenceAccepted))
+    void ApplyHintToBrowserSession(MediaInfo& info, const BrowserHint& hint, HintMatch match, const MergeClock& clock)
+    {
+        if (match == HintMatch::None)
+            return;
+
+        if (match != HintMatch::ServiceOnly && !hint.title.empty())
         {
             const auto detectorPos = static_cast<int>(info.position.count());
             const auto detectorDur = static_cast<int>(info.duration.count());
@@ -164,9 +131,9 @@ namespace lrp::media
                 hint.positionSeconds <= (hint.durationSeconds + kTimelineSlackSeconds);
 
             const bool trustFreshStrictHintTimeline =
-                strictAccepted &&
+                match == HintMatch::Strict &&
                 IsHighTrustTimeline(hint) &&
-                hintAge <= std::chrono::seconds(6);
+                HintAge(hint, clock) <= std::chrono::seconds(6);
 
             bool useHintTimeline = false;
             if (hintTimelineValid)
@@ -204,77 +171,45 @@ namespace lrp::media
             }
         }
 
-        info.sourceDisplayName = hint.service;
-        if (info.sourceName.empty() && !hint.pageHost.empty())
-            info.sourceName = hint.pageHost;
-        info.detectedService = hint.service;
-        info.detectionReason = BuildExtensionReason(hint);
-        info.detectionScore = (hint.confidence > 0) ? hint.confidence : 100;
-        return true;
+        AttributeToHint(info, hint);
     }
 
-    MergeResult ResolveMergePolicy(const MediaInfo& incoming, const BrowserHintSnapshot& hints, const MergeClock& clock)
+    MediaInfo SynthesizeMediaFromHint(const BrowserHint& hint, const MergeClock& clock)
     {
-        MergeResult result;
-        result.media = incoming;
-        result.extensionConnected = hints.extensionConnected;
-        result.hintApplied = ApplyBrowserHintOverride(result.media, hints, clock);
+        MediaInfo info;
+        info.title = hint.title;
+        info.artist = hint.artist;
+        info.albumTitle = hint.album;
+        info.isPlaying = hint.isPlaying;
+        if (hint.positionSeconds >= 0)
+            info.position = std::chrono::seconds(hint.positionSeconds);
+        if (hint.durationSeconds > 0)
+            info.duration = std::chrono::seconds(hint.durationSeconds);
+        if (info.isPlaying)
+            info.startTime = clock.systemNow - info.position;
 
-        if (result.hintApplied)
-        {
-            result.mode = incoming.title.empty() ? MergeMode::ExtensionSynthesized : MergeMode::ExtensionApplied;
-            return result;
-        }
-
-        if (incoming.title.empty())
-        {
-            result.mode = MergeMode::NoMedia;
-            return result;
-        }
-
-        if (result.extensionConnected && IsBrowserMedia(result.media))
-        {
-            if (!hints.FreshHint() && !result.media.isPlaying)
-            {
-                result.media = {};
-                result.mode = MergeMode::NoMedia;
-                return result;
-            }
-
-            result.media.detectionReason = L"extension:pending";
-            if (result.media.detectionScore < 30)
-                result.media.detectionScore = 30;
-            result.mode = MergeMode::ExtensionPending;
-            return result;
-        }
-
-        result.mode = MergeMode::DetectorOnly;
-        return result;
+        AttributeToHint(info, hint);
+        return info;
     }
 
     void ApplyTimelineDriftFallback(
-        MergeResult& merge,
+        MediaInfo& merged,
         const MediaInfo& detectorInfo,
-        const BrowserHintSnapshot& hints,
+        const BrowserHint& hint,
         const MergeClock& clock)
     {
-        if (merge.mode != MergeMode::ExtensionApplied ||
-            !IsBrowserMedia(merge.media) ||
-            !IsBrowserMedia(detectorInfo) ||
-            merge.media.title.empty() ||
+        if (merged.title.empty() ||
             detectorInfo.title.empty() ||
-            !TitlesLikelyMatch(merge.media.title, detectorInfo.title))
+            !TitlesLikelyMatch(merged.title, detectorInfo.title) ||
+            !ArtistsCompatible(merged.artist, detectorInfo.artist))
         {
             return;
         }
 
-        if (!ArtistsCompatible(merge.media.artist, detectorInfo.artist))
-            return;
-
         const auto detectorPos = detectorInfo.position.count();
         const auto detectorDur = detectorInfo.duration.count();
-        const auto hintPos = merge.media.position.count();
-        const auto hintDur = merge.media.duration.count();
+        const auto hintPos = merged.position.count();
+        const auto hintDur = merged.duration.count();
 
         const bool detectorTimelineValid =
             detectorDur > 0 && detectorPos >= 0 && detectorPos <= (detectorDur + kTimelineSlackSeconds);
@@ -286,93 +221,23 @@ namespace lrp::media
         const bool hugePositionDrift =
             detectorTimelineValid && hintTimelineValid && std::llabs(hintPos - detectorPos) > 90;
 
-        bool strongFreshHintTimeline = false;
-        if (hints.extensionConnected && hints.hasFreshHint)
-        {
-            const auto& hint = hints.hint;
-            const auto hintAge = std::chrono::duration_cast<std::chrono::seconds>(clock.steadyNow - hint.updatedAt);
-            const bool titleAligned = !hint.title.empty() && TitlesLikelyMatch(hint.title, merge.media.title);
-            const bool artistAligned = ArtistsCompatible(hint.artist, merge.media.artist);
-
-            strongFreshHintTimeline =
-                hintAge <= std::chrono::seconds(6) &&
-                IsHighTrustTimeline(hint) &&
-                titleAligned &&
-                artistAligned;
-        }
+        const bool strongFreshHintTimeline =
+            HintAge(hint, clock) <= std::chrono::seconds(6) &&
+            IsHighTrustTimeline(hint) &&
+            !hint.title.empty() &&
+            TitlesLikelyMatch(hint.title, merged.title) &&
+            ArtistsCompatible(hint.artist, merged.artist);
 
         if (!(hugeDurationDrift && hugePositionDrift && !strongFreshHintTimeline))
             return;
 
-        merge.media.position = detectorInfo.position;
-        merge.media.duration = detectorInfo.duration;
-        merge.media.startTime = detectorInfo.startTime;
+        merged.position = detectorInfo.position;
+        merged.duration = detectorInfo.duration;
+        merged.startTime = detectorInfo.startTime;
 
-        if (!merge.media.detectionReason.empty())
-            merge.media.detectionReason += L"|";
-        merge.media.detectionReason += L"timeline-fallback:detector";
-    }
-
-    void ApplyPendingTimelineContinuity(MergeResult& merge, const MediaInfo& previousMedia, const MergeClock& clock)
-    {
-        if (merge.mode != MergeMode::ExtensionPending ||
-            !IsBrowserMedia(merge.media) ||
-            previousMedia.title.empty() ||
-            !TitlesLikelyMatch(merge.media.title, previousMedia.title))
-        {
-            return;
-        }
-
-        if (!ArtistsCompatible(merge.media.artist, previousMedia.artist))
-            return;
-
-        const auto incomingDur = merge.media.duration.count();
-        const auto previousDur = previousMedia.duration.count();
-        const auto incomingPos = merge.media.position.count();
-        const auto previousPos = previousMedia.position.count();
-        auto previousEstimatedPos = previousPos;
-
-        if (previousMedia.isPlaying && previousMedia.startTime.time_since_epoch().count() > 0)
-        {
-            const auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(clock.systemNow - previousMedia.startTime).count();
-            if (elapsed > 0)
-                previousEstimatedPos = elapsed;
-        }
-
-        const bool positionContinuous = std::llabs(incomingPos - previousEstimatedPos) <= 20;
-        const bool incomingDurationMissing = incomingDur <= 0;
-        const bool incomingPositionInvalid = incomingDur > 0 && incomingPos > (incomingDur + kTimelineSlackSeconds);
-        const bool likelyDurationNoise =
-            previousDur > 0 &&
-            incomingDur > (previousDur + 45) &&
-            std::llabs(incomingPos - previousPos) <= 5;
-
-        const bool durationLooksBad =
-            previousDur > 0 &&
-            positionContinuous &&
-            (incomingDurationMissing || incomingPositionInvalid || likelyDurationNoise);
-
-        if (!durationLooksBad)
-            return;
-
-        merge.media.duration = previousMedia.duration;
-
-        if (merge.media.isPlaying && previousMedia.startTime.time_since_epoch().count() > 0)
-        {
-            auto estimated = std::chrono::duration_cast<std::chrono::seconds>(clock.systemNow - previousMedia.startTime);
-            if (estimated.count() < 0)
-                estimated = std::chrono::seconds(0);
-            if (merge.media.duration.count() > 0 && estimated > merge.media.duration)
-                estimated = merge.media.duration;
-
-            merge.media.position = estimated;
-            merge.media.startTime = clock.systemNow - estimated;
-        }
-        else
-        {
-            merge.media.position = previousMedia.position;
-            merge.media.startTime = previousMedia.startTime;
-        }
+        if (!merged.detectionReason.empty())
+            merged.detectionReason += L"|";
+        merged.detectionReason += L"timeline-fallback:detector";
     }
 
     bool TryGetLiveHintTimeline(
@@ -385,7 +250,7 @@ namespace lrp::media
         positionOut = 0;
         durationOut = 0;
 
-        if (info.title.empty() || !hints.extensionConnected || !hints.hasFreshHint)
+        if (info.title.empty() || !info.browserSession || !hints.extensionConnected || !hints.hasFreshHint)
             return false;
 
         const auto& hint = hints.hint;
@@ -409,7 +274,7 @@ namespace lrp::media
             return false;
         }
 
-        const auto age = std::chrono::duration_cast<std::chrono::seconds>(clock.steadyNow - hint.updatedAt);
+        const auto age = HintAge(hint, clock);
         if (age > std::chrono::seconds(5))
             return false;
 

@@ -9,6 +9,8 @@
 
 #include "PageModels.h"
 
+#include <winrt/Microsoft.UI.Xaml.Controls.h>
+
 using namespace winrt;
 using namespace Microsoft::UI::Xaml;
 using namespace Microsoft::UI::Xaml::Controls;
@@ -33,6 +35,35 @@ namespace
         auto ease = SineEase();
         ease.EasingMode(EasingMode::EaseInOut);
         return ease;
+    }
+
+    constexpr int kCatalogColumns = 3;
+
+    bool IsChecked(CheckBox const& check)
+    {
+        if (!check)
+            return false;
+
+        auto value = check.IsChecked();
+        return value && value.Value();
+    }
+
+    // Rows can be updated in place only when the same sources are listed in the same order.
+    bool SameRows(std::vector<lrp::ui::MediaSourceToggle> const& current, std::vector<lrp::ui::MediaSourceToggle> const& next)
+    {
+        if (current.size() != next.size())
+            return false;
+
+        for (size_t index = 0; index < current.size(); ++index)
+        {
+            if (current[index].key != next[index].key ||
+                current[index].displayName != next[index].displayName ||
+                current[index].detail != next[index].detail)
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     struct ScopedCallbackBlock
@@ -83,6 +114,8 @@ namespace winrt::Last_Rich_Presence::implementation
 
         MusicEmptyState().Visibility(hasMedia ? Visibility::Collapsed : Visibility::Visible);
         NowPlayingCard().Visibility(hasMedia ? Visibility::Visible : Visibility::Collapsed);
+
+        MusicEmptyStateDetail().Text(state.emptyStateDetail);
 
         if (!hasMedia)
         {
@@ -140,6 +173,7 @@ namespace winrt::Last_Rich_Presence::implementation
         SourceDebugToggle().IsOn(settings.sourceDebugMode);
         PausedToggle().IsOn(settings.showPaused);
         AlbumArtToggle().IsOn(settings.showAlbumArt);
+        ApplySourceRows(settings.catalogSources, settings.discoveredSources);
     }
 
     lrp::ui::MusicPageSettings MusicPageControl::ReadSettings()
@@ -150,12 +184,191 @@ namespace winrt::Last_Rich_Presence::implementation
         settings.sourceDebugMode = SourceDebugToggle().IsOn();
         settings.showPaused = PausedToggle().IsOn();
         settings.showAlbumArt = AlbumArtToggle().IsOn();
+
+        for (const auto& row : m_catalogRows)
+        {
+            auto toggle = row.model;
+            toggle.enabled = IsChecked(row.check);
+            settings.catalogSources.push_back(std::move(toggle));
+        }
+        for (const auto& row : m_discoveredRows)
+        {
+            auto toggle = row.model;
+            toggle.enabled = IsChecked(row.check);
+            settings.discoveredSources.push_back(std::move(toggle));
+        }
         return settings;
     }
 
     void MusicPageControl::SetSettingsChangedCallback(std::function<void(lrp::ui::MusicPageSettings const&)> callback)
     {
         m_settingsChangedCallback = std::move(callback);
+    }
+
+    void MusicPageControl::SetForgetSourceCallback(std::function<void(std::wstring const&)> callback)
+    {
+        m_forgetSourceCallback = std::move(callback);
+    }
+
+    void MusicPageControl::ApplySourceRows(
+        std::vector<lrp::ui::MediaSourceToggle> const& catalog,
+        std::vector<lrp::ui::MediaSourceToggle> const& discovered)
+    {
+        std::vector<lrp::ui::MediaSourceToggle> currentCatalog;
+        for (const auto& row : m_catalogRows)
+            currentCatalog.push_back(row.model);
+
+        if (SameRows(currentCatalog, catalog))
+        {
+            for (size_t index = 0; index < catalog.size(); ++index)
+            {
+                m_catalogRows[index].model.enabled = catalog[index].enabled;
+                m_catalogRows[index].check.IsChecked(catalog[index].enabled);
+            }
+        }
+        else
+        {
+            RebuildCatalogSources(catalog);
+        }
+
+        std::vector<lrp::ui::MediaSourceToggle> currentDiscovered;
+        for (const auto& row : m_discoveredRows)
+            currentDiscovered.push_back(row.model);
+
+        if (SameRows(currentDiscovered, discovered))
+        {
+            for (size_t index = 0; index < discovered.size(); ++index)
+            {
+                m_discoveredRows[index].model.enabled = discovered[index].enabled;
+                m_discoveredRows[index].check.IsChecked(discovered[index].enabled);
+            }
+        }
+        else
+        {
+            RebuildDiscoveredSources(discovered);
+        }
+    }
+
+    CheckBox MusicPageControl::CreateSourceCheckBox(lrp::ui::MediaSourceToggle const& toggle)
+    {
+        CheckBox check;
+        check.Content(box_value(hstring(toggle.displayName)));
+        check.IsChecked(toggle.enabled);
+
+        auto weak = get_weak();
+        auto onChanged = [weak](IInspectable const&, RoutedEventArgs const&)
+        {
+            if (auto self = weak.get())
+                self->RaiseSettingsChanged();
+        };
+        check.Checked(onChanged);
+        check.Unchecked(onChanged);
+        return check;
+    }
+
+    void MusicPageControl::RebuildCatalogSources(std::vector<lrp::ui::MediaSourceToggle> const& toggles)
+    {
+        auto grid = CatalogSourcesGrid();
+        grid.Children().Clear();
+        grid.RowDefinitions().Clear();
+        m_catalogRows.clear();
+
+        for (size_t index = 0; index < toggles.size(); ++index)
+        {
+            const auto row = static_cast<int32_t>(index / kCatalogColumns);
+            const auto column = static_cast<int32_t>(index % kCatalogColumns);
+            if (column == 0)
+            {
+                RowDefinition definition;
+                definition.Height(GridLengthHelper::Auto());
+                grid.RowDefinitions().Append(definition);
+            }
+
+            auto check = CreateSourceCheckBox(toggles[index]);
+            ToolTipService::SetToolTip(check, box_value(hstring(toggles[index].detail)));
+            Grid::SetRow(check, row);
+            Grid::SetColumn(check, column);
+            grid.Children().Append(check);
+            m_catalogRows.push_back({ toggles[index], check });
+        }
+    }
+
+    void MusicPageControl::RebuildDiscoveredSources(std::vector<lrp::ui::MediaSourceToggle> const& toggles)
+    {
+        auto panel = DiscoveredSourcesPanel();
+        panel.Children().Clear();
+        m_discoveredRows.clear();
+        DiscoveredSourcesEmptyText().Visibility(toggles.empty() ? Visibility::Visible : Visibility::Collapsed);
+
+        for (const auto& toggle : toggles)
+        {
+            Grid row;
+            ColumnDefinition textColumn;
+            textColumn.Width(GridLength{ 1.0, GridUnitType::Star });
+            ColumnDefinition buttonColumn;
+            buttonColumn.Width(GridLengthHelper::Auto());
+            row.ColumnDefinitions().Append(textColumn);
+            row.ColumnDefinitions().Append(buttonColumn);
+
+            StackPanel text;
+            auto check = CreateSourceCheckBox(toggle);
+            text.Children().Append(check);
+
+            // The raw app id helps tell apart apps with similar names. Opacity instead of
+            // a theme brush keeps it legible when the app theme changes at runtime.
+            TextBlock detail;
+            detail.Text(hstring(toggle.detail));
+            detail.FontSize(12);
+            detail.Opacity(0.7);
+            detail.TextTrimming(TextTrimming::CharacterEllipsis);
+            detail.Margin(Thickness{ 28, 0, 0, 0 });
+            text.Children().Append(detail);
+            row.Children().Append(text);
+
+            Button forget;
+            forget.Content(box_value(L"Forget"));
+            forget.VerticalAlignment(VerticalAlignment::Center);
+            ToolTipService::SetToolTip(forget, box_value(L"Remove from this list. It reappears, unchecked, the next time it plays."));
+            Grid::SetColumn(forget, 1);
+            auto weak = get_weak();
+            forget.Click([weak, key = toggle.key](IInspectable const&, RoutedEventArgs const&)
+            {
+                auto self = weak.get();
+                if (!self || !self->m_forgetSourceCallback)
+                    return;
+
+                try
+                {
+                    self->m_forgetSourceCallback(key);
+                }
+                catch (...) {}
+            });
+            row.Children().Append(forget);
+
+            panel.Children().Append(row);
+            m_discoveredRows.push_back({ toggle, check });
+        }
+    }
+
+    void MusicPageControl::SetAllCatalogChecks(bool value)
+    {
+        {
+            ScopedCallbackBlock callbackBlock(m_blockSettingsCallback);
+            for (auto& row : m_catalogRows)
+                row.check.IsChecked(value);
+        }
+
+        RaiseSettingsChanged();
+    }
+
+    void MusicPageControl::OnSelectAllSourcesClicked(IInspectable const&, RoutedEventArgs const&)
+    {
+        SetAllCatalogChecks(true);
+    }
+
+    void MusicPageControl::OnDeselectAllSourcesClicked(IInspectable const&, RoutedEventArgs const&)
+    {
+        SetAllCatalogChecks(false);
     }
 
     void MusicPageControl::SetAlbumThumbnail(ImageSource const& source)

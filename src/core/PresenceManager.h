@@ -18,7 +18,8 @@ public:
     void Initialize();
     void Shutdown();
 
-    // Call when media changes — handles art fetching + Discord update
+    // Publishes media that already passed the allowlist and privacy filters;
+    // an empty title falls back to the idle card (or clears, per settings).
     void UpdateMedia(const MediaInfo& info);
     void ClearPresence();
     void ClearMedia();
@@ -32,10 +33,7 @@ public:
     void SetShowAlbumArt(bool show);
     void SetShowSource(bool show);
     void SetShowIdleStatus(bool show);
-    void SetSensitiveKeywordFilter(bool enabled);
-    void SetStrictBrowserPrivacy(bool enabled);
     void SetSuppressBrowserAlbumArt(bool enabled);
-    void SetBlockedAppSiteTerms(std::vector<std::wstring> terms);
     void SetActivityTypeOverride(int type);
 
     bool IsConnected() const;
@@ -63,7 +61,6 @@ private:
     static std::string UploadToImgur(const std::vector<uint8_t>& data);
 
     // Mapping helpers
-    static std::string GetPlayerAssetKey(const std::wstring& sourceDisplayName);
     static std::string WideToUtf8(const std::wstring& wide);
     static std::string UrlEncode(const std::string& value);
 
@@ -98,10 +95,6 @@ private:
     std::atomic<bool> m_showAlbumArt{true};
     std::atomic<bool> m_showSource{true};
     std::atomic<bool> m_showIdleStatus{true};
-    std::atomic<bool> m_sensitiveKeywordFilter{true};
-    std::atomic<bool> m_strictBrowserPrivacy{false};
     std::atomic<bool> m_suppressBrowserAlbumArt{false};
     std::atomic<int> m_activityTypeOverride{-1};
-    std::mutex m_blockedTermsMutex;
-    std::vector<std::wstring> m_blockedAppSiteTerms;
 };
