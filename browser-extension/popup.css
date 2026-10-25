@@ -90,10 +90,11 @@ h1 {
   margin-bottom: 6px;
 }
 
-#site-rows {
-  max-height: 190px;
-  overflow-y: auto;
-  padding-right: 2px;
+.note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
 }
 
 .row {
@@ -102,10 +103,6 @@ h1 {
   align-items: center;
   gap: 10px;
   min-height: 34px;
-}
-
-.row.small {
-  min-height: 30px;
 }
 
 .row + .row {

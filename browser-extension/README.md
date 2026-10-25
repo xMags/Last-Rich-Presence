@@ -1,6 +1,6 @@
-# Last Rich Presence Companion Extension (MVP)
+# Last Rich Presence Companion Extension
 
-This is an optional Chrome/Edge extension that detects media from:
+This Chrome/Edge extension tells the desktop app which supported site a browser tab is playing. It detects media from:
 
 - YouTube
 - YouTube Music
@@ -17,13 +17,10 @@ This is an optional Chrome/Edge extension that detects media from:
 - Mixcloud
 - Twitch (media pages)
 
-It includes a small popup UI where users can:
+The popup has a single switch for sending hints and a compact connection status.
+Which sites may appear on Discord is chosen in the desktop app (Music page, "Players & services"), so there is one place to look.
 
-- enable/disable extension hints
-- toggle site sources for all supported services
-- see a compact connection status at the top of the popup
-
-It sends refined source hints to the desktop app over Chromium native messaging so the desktop app can use higher-accuracy labels.
+The desktop app only shares browser media when this extension confirms the tab is one of the supported sites above and that site is enabled in the app. Without the extension, browser media is never shown on Discord.
 
 ## Transport
 
@@ -60,6 +57,7 @@ Hint message:
   "timestamp": 1730000000000,
   "data": {
     "service": "Spotify",
+    "siteKey": "spotify",
     "mediaKind": "music",
     "title": "Track title",
     "artist": "Artist",
@@ -88,6 +86,6 @@ Clear message:
 
 ## Notes
 
-- The desktop app keeps working without this extension.
-- This extension is an optional precision layer for browser-source classification.
-- The payload shape is unchanged from the previous bridge; only the transport changed.
+- The desktop app keeps working without this extension for desktop players; browser media needs it.
+- `siteKey` is how the app matches a hint to its source allowlist; hints with an unknown `siteKey` are ignored.
+- The payload is schema version 1, unchanged from 0.1.x, so older and newer app/extension pairs interoperate.

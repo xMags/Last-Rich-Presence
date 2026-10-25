@@ -8,27 +8,13 @@ const RECONNECT_MAX_MS = 15000;
 const NATIVE_RESPONSE_TIMEOUT_MS = 5000;
 const RECONNECT_ALARM_NAME = "lrp-native-reconnect";
 
+// Which sites may appear on Discord is decided in the desktop app (Music page),
+// so the extension only has a global on/off switch. Older stored settings may still
+// carry a per-site map; it is ignored.
 const DEFAULT_SETTINGS = {
-  enabled: true,
-  siteEnabled: {
-    youtube: true,
-    youtube_music: true,
-    spotify: true,
-    soundcloud: true,
-    apple_music: true,
-    amazon_music: true,
-    deezer: true,
-    tidal: true,
-    jiosaavn: true,
-    gaana: true,
-    wynk: true,
-    bandcamp: true,
-    mixcloud: true,
-    twitch: true
-  }
+  enabled: true
 };
 
-const SITE_KEYS = Object.keys(DEFAULT_SETTINGS.siteEnabled);
 const SUPPORTED_HOST_PATTERN = /(^|\.)(youtube\.com|youtu\.be|open\.spotify\.com|soundcloud\.com|music\.apple\.com|music\.amazon\.com|music\.amazon\.in|deezer\.com|tidal\.com|jiosaavn\.com|saavn\.com|gaana\.com|wynk\.in|bandcamp\.com|mixcloud\.com|twitch\.tv)$/i;
 
 const latestByTab = new Map();
@@ -65,22 +51,8 @@ function cloneDefaultSettings() {
 function normalizeSettings(input) {
   const merged = cloneDefaultSettings();
 
-  if (input && typeof input === "object") {
-    if (typeof input.enabled === "boolean") {
-      merged.enabled = input.enabled;
-    }
-
-    if (input.siteEnabled && typeof input.siteEnabled === "object") {
-      for (const key of SITE_KEYS) {
-        if (typeof input.siteEnabled[key] === "boolean") {
-          merged.siteEnabled[key] = input.siteEnabled[key];
-        }
-      }
-
-      if (typeof input.siteEnabled.youtubeMusic === "boolean") {
-        merged.siteEnabled.youtube_music = input.siteEnabled.youtubeMusic;
-      }
-    }
+  if (input && typeof input === "object" && typeof input.enabled === "boolean") {
+    merged.enabled = input.enabled;
   }
 
   return merged;
@@ -105,50 +77,8 @@ async function saveSettings() {
   await chrome.storage.sync.set({ lrpSettings: settings });
 }
 
-function serviceKeyFromHint(hint) {
-  const explicit = (hint.siteKey || "").toLowerCase();
-  if (explicit === "youtube") return "youtube";
-  if (explicit === "youtube_music") return "youtube_music";
-  if (explicit === "spotify") return "spotify";
-  if (explicit === "soundcloud") return "soundcloud";
-  if (explicit === "apple_music") return "apple_music";
-  if (explicit === "amazon_music") return "amazon_music";
-  if (explicit === "deezer") return "deezer";
-  if (explicit === "tidal") return "tidal";
-  if (explicit === "jiosaavn") return "jiosaavn";
-  if (explicit === "gaana") return "gaana";
-  if (explicit === "wynk") return "wynk";
-  if (explicit === "bandcamp") return "bandcamp";
-  if (explicit === "mixcloud") return "mixcloud";
-  if (explicit === "twitch") return "twitch";
-
-  const service = (hint.service || "").toLowerCase();
-  if (service.includes("youtube music")) return "youtube_music";
-  if (service.includes("youtube")) return "youtube";
-  if (service.includes("spotify")) return "spotify";
-  if (service.includes("soundcloud")) return "soundcloud";
-  if (service.includes("apple music")) return "apple_music";
-  if (service.includes("amazon music")) return "amazon_music";
-  if (service.includes("deezer")) return "deezer";
-  if (service.includes("tidal")) return "tidal";
-  if (service.includes("jiosaavn")) return "jiosaavn";
-  if (service.includes("gaana")) return "gaana";
-  if (service.includes("wynk")) return "wynk";
-  if (service.includes("bandcamp")) return "bandcamp";
-  if (service.includes("mixcloud")) return "mixcloud";
-  if (service.includes("twitch")) return "twitch";
-  return "";
-}
-
-function isHintAllowed(hint) {
-  if (!settings.enabled) return false;
-
-  const key = serviceKeyFromHint(hint);
-  if (!key) return true;
-
-  const value = settings.siteEnabled ? settings.siteEnabled[key] : undefined;
-  if (typeof value === "boolean") return value;
-  return true;
+function isHintAllowed() {
+  return settings.enabled;
 }
 
 function pruneStaleHints() {
@@ -635,12 +565,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       if (!settings.enabled) {
         latestByTab.clear();
         runtimeStatus.activeHints = 0;
-      } else {
-        for (const [tabId, hint] of latestByTab.entries()) {
-          if (!isHintAllowed(hint)) {
-            latestByTab.delete(tabId);
-          }
-        }
       }
 
       await forwardHint(true);
@@ -657,7 +581,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message && message.type === "lrp-media-state" && message.payload) {
       cancelPendingClear(tabId);
 
-      if (!settings.enabled || !isHintAllowed(message.payload)) {
+      if (!isHintAllowed()) {
         latestByTab.delete(tabId);
         runtimeStatus.activeHints = latestByTab.size;
         await forwardHint(true);
