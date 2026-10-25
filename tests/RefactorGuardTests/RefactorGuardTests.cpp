@@ -433,7 +433,6 @@ namespace
         settings.media.sourceDebugMode = true;
         settings.media.showPaused = false;
         settings.media.showAlbumArt = false;
-        settings.media.showDefaultIdleStatus = false;
         settings.media.sensitiveKeywordFilter = false;
         settings.media.suppressBrowserAlbumArt = true;
         lrp::media::SetCatalogSourceEnabled(settings.media.sources, L"vlc", false);
@@ -499,7 +498,6 @@ namespace
         Expect(shellSettings.launchOnStartup, "Settings UI binder should project launch-on-startup.");
         Expect(shellSettings.startMinimizedToTray, "Settings UI binder should project start-minimized.");
         Expect(!shellSettings.trayLeftClickToggles, "Settings UI binder should project tray toggle behavior.");
-        Expect(!shellSettings.showDefaultIdleStatus, "Settings UI binder should project idle status.");
         ExpectEqual(shellSettings.mediaActivityTypeIndex, 2, "Settings UI binder should map media activity type.");
         ExpectEqual(shellSettings.creativeActivityTypeIndex, 3, "Settings UI binder should map creative activity type.");
         ExpectEqual(shellSettings.productiveActivityTypeIndex, 4, "Settings UI binder should map productive activity type.");
@@ -717,7 +715,6 @@ namespace
         PersistedSettings resolvedDefaults;
         resolvedDefaults.behavior.launchOnStartup = false;
         resolvedDefaults.behavior.startMinimizedToTray = false;
-        resolvedDefaults.media.showDefaultIdleStatus = true;
 
         RegistryPreferenceOverrides overrides;
         ApplyRegistryPreferenceOverrides(resolvedDefaults, overrides, true);
@@ -727,20 +724,15 @@ namespace
         PersistedSettings overriddenSettings;
         overriddenSettings.behavior.launchOnStartup = true;
         overriddenSettings.behavior.startMinimizedToTray = false;
-        overriddenSettings.media.showDefaultIdleStatus = true;
         overrides.hasLaunchOnStartup = true;
         overrides.launchOnStartup = false;
         overrides.hasStartMinimizedToTray = true;
         overrides.startMinimizedToTray = true;
-        overrides.hasShowDefaultIdleStatus = true;
-        overrides.showDefaultIdleStatus = false;
         ApplyRegistryPreferenceOverrides(overriddenSettings, overrides, true);
         Expect(!overriddenSettings.behavior.launchOnStartup,
             "Registry launch-on-startup overrides should win over both stored and live state.");
         Expect(overriddenSettings.behavior.startMinimizedToTray,
             "Registry start-minimized overrides should be applied.");
-        Expect(!overriddenSettings.media.showDefaultIdleStatus,
-            "Registry idle-status overrides should be applied.");
 
         PersistedSettings current;
         current.productive.enabled = true;

@@ -29,7 +29,6 @@ namespace lrp::settings
         bool showSource{ true };
         bool showPaused{ true };
         bool showAlbumArt{ true };
-        bool showDefaultIdleStatus{ true };
         bool sourceDebugMode{ false };
         bool sensitiveKeywordFilter{ true };
         bool suppressBrowserAlbumArt{ false };

@@ -70,7 +70,6 @@ namespace lrp::media
         m_presence->SetShowSource(settings.showSource);
         m_presence->SetShowPaused(settings.showPaused);
         m_presence->SetShowAlbumArt(settings.showAlbumArt);
-        m_presence->SetShowIdleStatus(settings.showDefaultIdleStatus);
         m_presence->SetSuppressBrowserAlbumArt(settings.suppressBrowserAlbumArt);
         m_presence->SetActivityTypeOverride(settings.activityTypeOverride);
 

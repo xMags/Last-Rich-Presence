@@ -19,7 +19,7 @@ public:
     void Shutdown();
 
     // Publishes media that already passed the allowlist and privacy filters;
-    // an empty title falls back to the idle card (or clears, per settings).
+    // an empty title clears the Discord activity.
     void UpdateMedia(const MediaInfo& info);
     void ClearPresence();
     void ClearMedia();
@@ -32,7 +32,6 @@ public:
     void SetShowPaused(bool show);
     void SetShowAlbumArt(bool show);
     void SetShowSource(bool show);
-    void SetShowIdleStatus(bool show);
     void SetSuppressBrowserAlbumArt(bool enabled);
     void SetActivityTypeOverride(int type);
 
@@ -50,7 +49,6 @@ private:
     };
 
     void BuildAndSendPresence(const MediaInfo& info);
-    void BuildAndSendIdlePresence();
     void FetchAlbumArtAsync(const MediaInfo& info);
     void StartArtWorker();
     void StopArtWorker();
@@ -94,7 +92,6 @@ private:
     std::atomic<bool> m_showPaused{true};
     std::atomic<bool> m_showAlbumArt{true};
     std::atomic<bool> m_showSource{true};
-    std::atomic<bool> m_showIdleStatus{true};
     std::atomic<bool> m_suppressBrowserAlbumArt{false};
     std::atomic<int> m_activityTypeOverride{-1};
 };

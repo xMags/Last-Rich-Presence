@@ -30,7 +30,7 @@ void PresenceManager::Initialize()
 {
     m_discord.Initialize();
     StartArtWorker();
-    BuildAndSendIdlePresence();
+    m_discord.ClearPresence();
 }
 
 void PresenceManager::Shutdown()
@@ -57,7 +57,6 @@ DiscordRpcStatus PresenceManager::GetTransportStatus() const
 void PresenceManager::SetShowTimestamps(bool show) { m_showTimestamps = show; }
 void PresenceManager::SetShowPaused(bool show)     { m_showPaused = show; }
 void PresenceManager::SetShowSource(bool show)     { m_showSource = show; }
-void PresenceManager::SetShowIdleStatus(bool show) { m_showIdleStatus = show; }
 
 void PresenceManager::SetActivityTypeOverride(int type)
 {
@@ -167,7 +166,7 @@ void PresenceManager::ClearMedia()
         m_hasPendingArtJob = false;
     }
 
-    BuildAndSendIdlePresence();
+    m_discord.ClearPresence();
 }
 
 void PresenceManager::ClearPresence()
@@ -201,43 +200,23 @@ void PresenceManager::RefreshPresence()
     if (!info.title.empty())
         BuildAndSendPresence(info);
     else
-        BuildAndSendIdlePresence();
+        m_discord.ClearPresence();
 }
 
 // --- Core presence builder ---
-
-void PresenceManager::BuildAndSendIdlePresence()
-{
-    if (!m_showIdleStatus)
-    {
-        // Keep media idle fully silent when the idle status card is disabled.
-        m_discord.ClearPresence();
-        return;
-    }
-
-    DiscordPresenceData presence{};
-    presence.activityType = ResolveActivityTypeOrDefault(m_activityTypeOverride.load(), 0);
-    presence.playing = true;
-    presence.name = "Last Rich Presence";
-    presence.details = "Waiting for media or activity";
-    presence.state = "Idle";
-    presence.largeImageKey = "music";
-    presence.largeImageText = "Last Rich Presence";
-    m_discord.UpdatePresence(presence);
-}
 
 void PresenceManager::BuildAndSendPresence(const MediaInfo& info)
 {
     if (info.title.empty())
     {
-        BuildAndSendIdlePresence();
+        m_discord.ClearPresence();
         return;
     }
 
     // If paused and "Show Paused" is off, clear presence
     if (!info.isPlaying && !m_showPaused)
     {
-        BuildAndSendIdlePresence();
+        m_discord.ClearPresence();
         return;
     }
 

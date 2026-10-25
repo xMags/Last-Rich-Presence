@@ -58,7 +58,7 @@ Supported desktop apps:
 
 Settings live in `%LOCALAPPDATA%\LastProjects\LastRichPresence\settings.json`. The file is written atomically, and an unreadable file is kept as `settings.invalid.json` instead of being overwritten. Settings export and import use `settings-export.json` in the same folder and the same JSON format (schema version 3). Exports from version 2 still import.
 
-Launch-on-startup, start-minimized, and the idle-card preference are mirrored to `HKCU\Software\LastProjects\LastRichPresence` so they apply before the window loads.
+Launch-on-startup and start-minimized are mirrored to `HKCU\Software\LastProjects\LastRichPresence` so they apply before the window loads.
 
 Upgrading from 2.x: earlier unpackaged builds could not save settings at all, so a fresh install of 3.0 starts from defaults. Packaged (MSIX) installs have their previous settings moved into `settings.json` on first launch.
 

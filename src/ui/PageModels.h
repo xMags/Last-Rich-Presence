@@ -91,7 +91,6 @@ namespace lrp::ui
         bool launchOnStartup{ false };
         bool startMinimizedToTray{ false };
         bool trayLeftClickToggles{ true };
-        bool showDefaultIdleStatus{ true };
         int32_t mediaActivityTypeIndex{ 0 };
         int32_t creativeActivityTypeIndex{ 0 };
         int32_t productiveActivityTypeIndex{ 0 };

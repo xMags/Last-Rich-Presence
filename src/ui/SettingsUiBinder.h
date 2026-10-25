@@ -56,7 +56,6 @@ namespace lrp::ui
         result.launchOnStartup = settings.behavior.launchOnStartup;
         result.startMinimizedToTray = settings.behavior.startMinimizedToTray;
         result.trayLeftClickToggles = settings.behavior.trayLeftClickToggles;
-        result.showDefaultIdleStatus = settings.media.showDefaultIdleStatus;
         result.mediaActivityTypeIndex = lrp::settings::ActivityTypeOverrideToComboIndex(settings.media.activityTypeOverride);
         result.creativeActivityTypeIndex = lrp::settings::ActivityTypeOverrideToComboIndex(settings.creative.activityTypeOverride);
         result.productiveActivityTypeIndex = lrp::settings::ActivityTypeOverrideToComboIndex(settings.productive.activityTypeOverride);
@@ -145,7 +144,6 @@ namespace lrp::ui
         settings.behavior.trayLeftClickToggles = pageSettings.trayLeftClickToggles;
         settings.behavior.themeMode = lrp::settings::ThemeModeFromComboIndex(pageSettings.themeModeIndex);
 
-        settings.media.showDefaultIdleStatus = pageSettings.showDefaultIdleStatus;
         settings.media.sensitiveKeywordFilter = pageSettings.sensitiveKeywordFilter;
         settings.media.suppressBrowserAlbumArt = pageSettings.suppressBrowserAlbumArt;
         settings.media.activityTypeOverride = lrp::settings::ActivityTypeOverrideFromComboIndex(pageSettings.mediaActivityTypeIndex);

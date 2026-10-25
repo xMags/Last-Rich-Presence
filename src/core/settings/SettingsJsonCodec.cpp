@@ -156,7 +156,6 @@ namespace lrp::settings
         InsertBool(root, L"SourceDebugMode", media.sourceDebugMode);
         InsertBool(root, L"ShowPaused", media.showPaused);
         InsertBool(root, L"ShowAlbumArt", media.showAlbumArt);
-        InsertBool(root, L"ShowDefaultIdleStatus", media.showDefaultIdleStatus);
         InsertBool(root, L"SensitiveKeywordFilter", media.sensitiveKeywordFilter);
         InsertBool(root, L"SuppressBrowserAlbumArt", media.suppressBrowserAlbumArt);
         InsertString(root, L"BlockedAppSiteTerms", media.blockedAppSiteTermsRaw);

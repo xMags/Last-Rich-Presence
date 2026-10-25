@@ -16,8 +16,6 @@ namespace lrp::settings
         bool launchOnStartup{ false };
         bool hasStartMinimizedToTray{ false };
         bool startMinimizedToTray{ false };
-        bool hasShowDefaultIdleStatus{ false };
-        bool showDefaultIdleStatus{ false };
     };
 
     struct ImportedSettingsResult
@@ -63,10 +61,6 @@ namespace lrp::settings
             settings.behavior.startMinimizedToTray,
             overrides.hasStartMinimizedToTray,
             overrides.startMinimizedToTray);
-        settings.media.showDefaultIdleStatus = ResolveRegistryBackedBoolValue(
-            settings.media.showDefaultIdleStatus,
-            overrides.hasShowDefaultIdleStatus,
-            overrides.showDefaultIdleStatus);
     }
 
     inline const ImportedSettingValue* FindImportedSettingValue(
@@ -175,7 +169,6 @@ namespace lrp::settings
         applyBool(L"SourceDebugMode", result.settings.media.sourceDebugMode);
         applyBool(L"ShowPaused", result.settings.media.showPaused);
         applyBool(L"ShowAlbumArt", result.settings.media.showAlbumArt);
-        applyBool(L"ShowDefaultIdleStatus", result.settings.media.showDefaultIdleStatus);
         applyBool(L"SensitiveKeywordFilter", result.settings.media.sensitiveKeywordFilter);
         applyBool(L"SuppressBrowserAlbumArt", result.settings.media.suppressBrowserAlbumArt);
 
