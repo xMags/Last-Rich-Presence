@@ -1,88 +1,65 @@
 #include "pch.h"
 #include "MainWindow.xaml.h"
 
-using namespace winrt;
-using namespace Microsoft::UI::Xaml;
-
 namespace winrt::Last_Rich_Presence::implementation
 {
+    // Page controls raise plain callbacks; this is the only place they meet the shell.
     void MainWindow::ConfigurePageControlCallbacks()
     {
         HomePageControlImpl()->SetEnableToggledCallback([this](bool enabled)
         {
-            this->HandleHomeEnableToggled(enabled);
+            HandleRichPresenceToggled(enabled);
         });
 
         MusicPageControlImpl()->SetSettingsChangedCallback([this](lrp::ui::MusicPageSettings const& settings)
         {
-            this->HandleMusicSettingsChanged(settings);
+            HandleMusicSettingsChanged(settings);
         });
         MusicPageControlImpl()->SetForgetSourceCallback([this](std::wstring const& key)
         {
-            this->HandleForgetDiscoveredSource(key);
+            HandleForgetDiscoveredSource(key);
         });
 
         ProductivityPageControlImpl()->SetSettingsChangedCallback([this](lrp::ui::ProductivityPageSettings const& settings)
         {
-            this->HandleProductivitySettingsChanged(settings);
-        });
-        ProductivityPageControlImpl()->SetSelectAllCallback([this]()
-        {
-            this->HandleProductivitySelectAll();
-        });
-        ProductivityPageControlImpl()->SetDeselectAllCallback([this]()
-        {
-            this->HandleProductivityDeselectAll();
+            HandleProductivitySettingsChanged(settings);
         });
 
         CreativePageControlImpl()->SetSettingsChangedCallback([this](lrp::ui::CreativePageSettings const& settings)
         {
-            this->HandleCreativeSettingsChanged(settings);
-        });
-        CreativePageControlImpl()->SetSelectAllCallback([this]()
-        {
-            this->HandleCreativeSelectAll();
-        });
-        CreativePageControlImpl()->SetDeselectAllCallback([this]()
-        {
-            this->HandleCreativeDeselectAll();
+            HandleCreativeSettingsChanged(settings);
         });
 
-        SettingsPageControlImpl()->SetSettingsChangedCallback([this](lrp::ui::SettingsPageSettings const& settings)
+        auto* settingsPage = SettingsPageControlImpl();
+        settingsPage->SetSettingsChangedCallback([this](lrp::ui::SettingsPageSettings const& settings)
         {
-            this->HandleSettingsPageSettingsChanged(settings);
+            HandleSettingsPageSettingsChanged(settings);
         });
-        SettingsPageControlImpl()->SetResetSettingsCallback([this]()
+        settingsPage->SetResetSettingsCallback([this]()
         {
-            OnResetSettingsClicked(IInspectable{ nullptr }, RoutedEventArgs{});
+            HandleResetSettings();
         });
-        SettingsPageControlImpl()->SetExportSettingsCallback([this]()
+        settingsPage->SetExportSettingsCallback([this]()
         {
-            OnExportSettingsJsonClicked(IInspectable{ nullptr }, RoutedEventArgs{});
+            m_settings->ExportToFile();
         });
-        SettingsPageControlImpl()->SetImportSettingsCallback([this]()
+        settingsPage->SetImportSettingsCallback([this]()
         {
-            OnImportSettingsJsonClicked(IInspectable{ nullptr }, RoutedEventArgs{});
+            HandleImportSettings();
         });
-        SettingsPageControlImpl()->SetApplyBlockedTermsCallback([this](winrt::hstring const& blockedTermsRaw)
+        settingsPage->SetApplyBlockedTermsCallback([this](winrt::hstring const& blockedTermsRaw)
         {
-            this->HandleApplyBlockedTerms(blockedTermsRaw);
+            HandleApplyBlockedTerms(blockedTermsRaw);
         });
-        SettingsPageControlImpl()->SetClearDiagnosticsCallback([this]()
+        settingsPage->SetClearDiagnosticsCallback([this]()
         {
-            OnClearDiagnosticsClicked(IInspectable{ nullptr }, RoutedEventArgs{});
+            m_diagnosticLog.Clear();
+            RefreshDiagnosticsPanel();
+            AppendDiagnosticLog(L"INFO", L"diagnostics", L"Log cleared");
         });
-        SettingsPageControlImpl()->SetExportDiagnosticsCallback([this]()
+        settingsPage->SetExportDiagnosticsCallback([this]()
         {
-            OnExportDiagnosticsJsonClicked(IInspectable{ nullptr }, RoutedEventArgs{});
+            HandleExportDiagnostics();
         });
-    }
-
-    void MainWindow::InitializeShellNavigation()
-    {
-        m_activePage = lrp::ui::AppPage::Home;
-        ShowOnlyPage(m_activePage);
-        if (auto navItem = NavItemForPage(m_activePage))
-            NavView().SelectedItem(navItem);
     }
 }

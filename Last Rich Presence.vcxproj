@@ -233,6 +233,21 @@
     <ClInclude Include="src\core\MediaDetector.h" />
     <ClInclude Include="src\core\DiscordRPC.h" />
     <ClInclude Include="src\core\PresenceManager.h" />
+    <ClInclude Include="src\ui\WindowChrome.h" />
+    <ClInclude Include="src\ui\PageStateBuilders.h" />
+    <ClInclude Include="src\ui\MediaThumbnailLoader.h" />
+    <ClInclude Include="src\ui\ActivityIconLoader.h" />
+    <ClInclude Include="src\ui\ConnectionInfoBarPresenter.h" />
+    <ClInclude Include="src\ui\ShellNavigator.h" />
+    <ClInclude Include="src\ui\MotionTokens.h" />
+    <ClInclude Include="src\core\settings\LaunchOnStartupCoordinator.h" />
+    <ClInclude Include="src\core\settings\SettingsController.h" />
+    <ClInclude Include="src\core\media\MediaLane.h" />
+    <ClInclude Include="src\core\lanes\CreativeLaneController.h" />
+    <ClInclude Include="src\core\lanes\ProductiveLaneController.h" />
+    <ClInclude Include="src\core\DiagnosticsReport.h" />
+    <ClInclude Include="src\core\AppLogoResolver.h" />
+    <ClInclude Include="src\core\AppCallbacks.h" />
     <ClInclude Include="src\core\settings\SettingsJsonCodec.h" />
     <ClInclude Include="src\core\media\MediaLaneController.h" />
     <ClInclude Include="src\core\media\MediaSessionArbiter.h" />
@@ -297,6 +312,19 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="src\core\PresenceManager.cpp" />
+    <ClCompile Include="src\ui\WindowChrome.cpp" />
+    <ClCompile Include="src\ui\PageStateBuilders.cpp" />
+    <ClCompile Include="src\ui\MediaThumbnailLoader.cpp" />
+    <ClCompile Include="src\ui\ActivityIconLoader.cpp" />
+    <ClCompile Include="src\ui\ConnectionInfoBarPresenter.cpp" />
+    <ClCompile Include="src\ui\ShellNavigator.cpp" />
+    <ClCompile Include="src\core\settings\LaunchOnStartupCoordinator.cpp" />
+    <ClCompile Include="src\core\settings\SettingsController.cpp" />
+    <ClCompile Include="src\core\media\MediaLane.cpp" />
+    <ClCompile Include="src\core\lanes\CreativeLaneController.cpp" />
+    <ClCompile Include="src\core\lanes\ProductiveLaneController.cpp" />
+    <ClCompile Include="src\core\DiagnosticsReport.cpp" />
+    <ClCompile Include="src\core\AppLogoResolver.cpp" />
     <ClCompile Include="src\core\settings\SettingsJsonCodec.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>

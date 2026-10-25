@@ -216,16 +216,6 @@ namespace winrt::Last_Rich_Presence::implementation
         m_settingsChangedCallback = std::move(callback);
     }
 
-    void CreativePageControl::SetSelectAllCallback(std::function<void()> callback)
-    {
-        m_selectAllCallback = std::move(callback);
-    }
-
-    void CreativePageControl::SetDeselectAllCallback(std::function<void()> callback)
-    {
-        m_deselectAllCallback = std::move(callback);
-    }
-
     void CreativePageControl::SetDetectedAppIcon(winrt::Microsoft::UI::Xaml::Media::ImageSource const& source)
     {
         if (!source)
@@ -290,9 +280,7 @@ namespace winrt::Last_Rich_Presence::implementation
         winrt::Microsoft::UI::Xaml::RoutedEventArgs const&)
     {
         SetAllAppFilterChecks(true);
-
-        if (m_selectAllCallback)
-            m_selectAllCallback();
+        NotifySettingsChanged();
     }
 
     void CreativePageControl::OnDeselectAllClicked(
@@ -300,9 +288,7 @@ namespace winrt::Last_Rich_Presence::implementation
         winrt::Microsoft::UI::Xaml::RoutedEventArgs const&)
     {
         SetAllAppFilterChecks(false);
-
-        if (m_deselectAllCallback)
-            m_deselectAllCallback();
+        NotifySettingsChanged();
     }
 
     void CreativePageControl::SetAllAppFilterChecks(bool enabled)

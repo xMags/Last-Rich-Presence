@@ -17,8 +17,6 @@ namespace winrt::Last_Rich_Presence::implementation
         lrp::ui::ProductivityPageSettings ReadSettings();
 
         void SetSettingsChangedCallback(std::function<void(const lrp::ui::ProductivityPageSettings&)> callback);
-        void SetSelectAllCallback(std::function<void()> callback);
-        void SetDeselectAllCallback(std::function<void()> callback);
 
         void SetDetectedAppIcon(winrt::Microsoft::UI::Xaml::Media::ImageSource const& source);
         void ClearDetectedAppIcon();
@@ -42,8 +40,6 @@ namespace winrt::Last_Rich_Presence::implementation
         void NotifySettingsChanged();
 
         std::function<void(const lrp::ui::ProductivityPageSettings&)> m_settingsChangedCallback;
-        std::function<void()> m_selectAllCallback;
-        std::function<void()> m_deselectAllCallback;
         bool m_suppressSettingsChanged{ false };
     };
 }

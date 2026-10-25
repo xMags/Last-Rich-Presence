@@ -22,6 +22,9 @@
     <Filter Include="src\core">
       <UniqueIdentifier>{29dddfa8-78f2-5c25-87d9-385305868ebd}</UniqueIdentifier>
     </Filter>
+    <Filter Include="src\core\lanes">
+      <UniqueIdentifier>{11b4708b-55f8-5b49-8171-fe845adf8bfc}</UniqueIdentifier>
+    </Filter>
     <Filter Include="src\core\media">
       <UniqueIdentifier>{7c162a4d-1dd5-5e70-bf0c-e35143b3d67a}</UniqueIdentifier>
     </Filter>
@@ -174,6 +177,51 @@
     <ClInclude Include="src\core\PresenceManager.h">
       <Filter>src\core</Filter>
     </ClInclude>
+    <ClInclude Include="src\ui\WindowChrome.h">
+      <Filter>src\ui</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ui\PageStateBuilders.h">
+      <Filter>src\ui</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ui\MediaThumbnailLoader.h">
+      <Filter>src\ui</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ui\ActivityIconLoader.h">
+      <Filter>src\ui</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ui\ConnectionInfoBarPresenter.h">
+      <Filter>src\ui</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ui\ShellNavigator.h">
+      <Filter>src\ui</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ui\MotionTokens.h">
+      <Filter>src\ui</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\settings\LaunchOnStartupCoordinator.h">
+      <Filter>src\core\settings</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\settings\SettingsController.h">
+      <Filter>src\core\settings</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\media\MediaLane.h">
+      <Filter>src\core\media</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\lanes\CreativeLaneController.h">
+      <Filter>src\core\lanes</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\lanes\ProductiveLaneController.h">
+      <Filter>src\core\lanes</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\DiagnosticsReport.h">
+      <Filter>src\core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\AppLogoResolver.h">
+      <Filter>src\core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\AppCallbacks.h">
+      <Filter>src\core</Filter>
+    </ClInclude>
     <ClInclude Include="src\core\settings\SettingsJsonCodec.h">
       <Filter>src\core\settings</Filter>
     </ClInclude>
@@ -270,6 +318,45 @@
       <Filter>src\core</Filter>
     </ClCompile>
     <ClCompile Include="src\core\PresenceManager.cpp">
+      <Filter>src\core</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ui\WindowChrome.cpp">
+      <Filter>src\ui</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ui\PageStateBuilders.cpp">
+      <Filter>src\ui</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ui\MediaThumbnailLoader.cpp">
+      <Filter>src\ui</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ui\ActivityIconLoader.cpp">
+      <Filter>src\ui</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ui\ConnectionInfoBarPresenter.cpp">
+      <Filter>src\ui</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ui\ShellNavigator.cpp">
+      <Filter>src\ui</Filter>
+    </ClCompile>
+    <ClCompile Include="src\core\settings\LaunchOnStartupCoordinator.cpp">
+      <Filter>src\core\settings</Filter>
+    </ClCompile>
+    <ClCompile Include="src\core\settings\SettingsController.cpp">
+      <Filter>src\core\settings</Filter>
+    </ClCompile>
+    <ClCompile Include="src\core\media\MediaLane.cpp">
+      <Filter>src\core\media</Filter>
+    </ClCompile>
+    <ClCompile Include="src\core\lanes\CreativeLaneController.cpp">
+      <Filter>src\core\lanes</Filter>
+    </ClCompile>
+    <ClCompile Include="src\core\lanes\ProductiveLaneController.cpp">
+      <Filter>src\core\lanes</Filter>
+    </ClCompile>
+    <ClCompile Include="src\core\DiagnosticsReport.cpp">
+      <Filter>src\core</Filter>
+    </ClCompile>
+    <ClCompile Include="src\core\AppLogoResolver.cpp">
       <Filter>src\core</Filter>
     </ClCompile>
     <ClCompile Include="src\core\settings\SettingsJsonCodec.cpp">
