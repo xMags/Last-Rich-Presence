@@ -33,7 +33,7 @@
                                    Style="{StaticResource CaptionTextBlockStyle}"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                     </StackPanel>
-                    <TextBlock Grid.Column="2" Text="v2.5.0"
+                    <TextBlock Grid.Column="2" Text="v3.0.0"
                                Style="{StaticResource CaptionTextBlockStyle}"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                 </Grid>
