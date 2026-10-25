@@ -22,7 +22,7 @@
                         <Border Padding="8,2" CornerRadius="999"
                                 VerticalAlignment="Center"
                                 Background="{ThemeResource SubtleFillColorSecondaryBrush}">
-                            <TextBlock Text="v2.5.0"
+                            <TextBlock Text="v3.0.0"
                                        Style="{StaticResource CaptionTextBlockStyle}"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                         </Border>
