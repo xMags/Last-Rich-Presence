@@ -16,11 +16,11 @@
 
 Last Rich Presence keeps Discord aligned with what you are doing on Windows across three activity lanes:
 
-- Media playback via Windows media sessions, with optional browser companion hints for better web timeline accuracy.
-- Creativity activity via Adobe-family desktop app detection.
-- Productivity activity via supported desktop productivity apps, including Microsoft Office apps and Codex.
+- **Media:** music and video from players and streaming services you allow, nothing else.
+- **Creativity:** Adobe-family desktop apps.
+- **Productivity:** Microsoft Office apps and Codex.
 
-The app is single-instance, supports tray-first workflows, can start minimized to tray, and persists in-app settings including the global Rich Presence master toggle.
+The app is single-instance, tray-first, can start minimized to tray, and remembers every setting between launches.
 
 ## Interface Preview
 
@@ -28,59 +28,39 @@ The app is single-instance, supports tray-first workflows, can start minimized t
   <img src="Assets/v2.0.0-preview.png" alt="Last Rich Presence Interface" width="980" />
 </p>
 
-## Highlights
+## Media: Only What You Allow
 
-- Accurate media presence with GSMTC detection, browser-hint timeline arbitration, and source heuristics.
-- Separate Creativity and Productivity Discord pipelines with dedicated app IDs, allowing them to coexist with media activity as separate Discord cards.
-- Tray integration for show/hide, global Rich Presence enable or disable, and exit.
-- Persisted settings for startup behavior, privacy controls, per-app filters, theme, activity type overrides, and diagnostics export/import.
-- Optional Chromium MV3 companion extension for supported web players, with a lightweight popup for toggling hints and site sources.
+Windows reports every app that plays audio or video, including browsers, messaging apps, and games. Version 3 shares media only from sources you have allowed, in three layers:
 
-## Activity Lanes
+1. **Players & services.** A curated list (Spotify, Apple Music, YouTube Music, YouTube, Amazon Music, Deezer, TIDAL, SoundCloud, Bandcamp, Mixcloud, Twitch, JioSaavn, Gaana, Wynk Music, iTunes, Media Player, foobar2000, MusicBee, AIMP, Winamp, VLC). Each one can be switched off on the Music page. All are on by default.
+2. **Discovered apps.** Any other app that plays media through Windows is listed the first time it plays something, unchecked. It stays hidden from Discord until you check it. Forget removes it from the list.
+3. **Browsers.** A browser tab is shared only when the companion extension confirms it is one of the supported sites and that site is enabled. Every other tab is hidden, whatever its title says. Firefox has no companion extension, so Firefox media is never shared.
 
-### Media
+On top of the allowlist, a privacy layer still hides allowed media whose title, artist, or source matches the built-in adult/NSFW keyword list or your own blocked terms (Settings, Privacy & Safety). Messaging apps such as WhatsApp and Telegram are never shared.
 
-- Detects active Windows media sessions.
-- Builds Discord presence with title, artist, album, playback state, and timeline.
-- Supports album art, source display, paused-state handling, idle-card behavior, and activity type override.
-- Adds browser-specific privacy controls, blocked app/site terms, and optional browser album-art suppression.
+When several allowed sources play at once, the one that is playing wins over one that is paused, then the session Windows considers current, then the most recently changed one.
 
-### Creativity
+When something is playing but hidden, the Home and Music pages say which source it is and why, for example "Chrome is hidden: no supported site confirmed by the browser extension".
 
-- Detects supported Adobe-family desktop apps from foreground and visible windows.
-- Detection modes: `ForegroundPreferredVisibleFallback`, `ForegroundOnly`, `VisibleWindowOnly`.
-- Privacy modes: `Normal`, `AppOnly`, `Private`.
-- Supports project-name display, window-title display, idle behavior, media-vs-creativity priority, per-app filters, and activity type override.
+## Creativity and Productivity
 
-### Productivity
+- Detect supported apps from foreground and visible windows (`ForegroundPreferredVisibleFallback`, `ForegroundOnly`, `VisibleWindowOnly`).
+- Per-app filters, project or file-name display, idle behavior, and activity type override.
+- Creativity privacy modes: `Normal`, `AppOnly`, `Private`.
+- Each lane publishes under its own Discord application, so all three can show at once.
 
-- Detects supported desktop productivity apps from foreground and visible windows.
-- Detection modes: `ForegroundPreferredVisibleFallback`, `ForegroundOnly`, `VisibleWindowOnly`.
-- Supports project or file-name display, per-app filters, and activity type override.
+Supported desktop apps:
 
-## Supported Desktop Apps
-
-- Creativity: Adobe Photoshop, Illustrator, Premiere Pro, After Effects, InDesign, Audition, Media Encoder, Lightroom, Lightroom Classic, InCopy, Dreamweaver, Animate, XD, Bridge, Character Animator, Fresco, Dimension, Substance 3D Painter, Substance 3D Designer, Substance 3D Sampler, Substance 3D Stager, Substance 3D Modeler, Acrobat.
+- Creativity: Adobe Photoshop, Illustrator, Premiere Pro, After Effects, InDesign, Audition, Media Encoder, Lightroom, Lightroom Classic, InCopy, Dreamweaver, Animate, XD, Bridge, Character Animator, Fresco, Dimension, Substance 3D Painter, Designer, Sampler, Stager, Modeler, Acrobat.
 - Productivity: Word, Excel, PowerPoint, OneNote, Access, Publisher, Visio, Project, Codex.
 
-## Supported Web Sources
+## Settings and Data
 
-The optional browser extension currently provides high-confidence hints for:
+Settings live in `%LOCALAPPDATA%\LastProjects\LastRichPresence\settings.json`. The file is written atomically, and an unreadable file is kept as `settings.invalid.json` instead of being overwritten. Settings export and import use `settings-export.json` in the same folder and the same JSON format (schema version 3). Exports from version 2 still import.
 
-- YouTube
-- YouTube Music
-- Spotify Web
-- SoundCloud
-- Apple Music (web)
-- Amazon Music (web)
-- Deezer
-- TIDAL
-- JioSaavn
-- Gaana
-- Wynk Music
-- Bandcamp
-- Mixcloud
-- Twitch media pages
+Launch-on-startup, start-minimized, and the idle-card preference are mirrored to `HKCU\Software\LastProjects\LastRichPresence` so they apply before the window loads.
+
+Upgrading from 2.x: earlier unpackaged builds could not save settings at all, so a fresh install of 3.0 starts from defaults. Packaged (MSIX) installs have their previous settings moved into `settings.json` on first launch.
 
 ## Requirements
 
@@ -88,14 +68,15 @@ The optional browser extension currently provides high-confidence hints for:
 
 - Windows 10/11
 - Discord desktop client
+- For browser media: Chrome or Edge with the companion extension
 
 ### Build
 
-- Visual Studio 2026 with Desktop development for C++ installed
+- Visual Studio 2026 with Desktop development for C++
 - MSVC toolset `v145`
-- Windows SDK / Build Tools required by the solution
-- Node.js on `PATH` for browser-extension syntax checks in verification
-- Inno Setup 6 if you want to build the unpackaged installer
+- Windows SDK 10.0.26100
+- Node.js on `PATH` for browser-extension syntax checks
+- Inno Setup 6 (per-machine or per-user install) for the unpackaged installer
 
 ## Build and Verify
 
@@ -104,8 +85,10 @@ Open [Last Rich Presence.sln](Last%20Rich%20Presence.sln) in Visual Studio and b
 | Configuration | Purpose |
 | --- | --- |
 | `Debug` / `Release` | Standard development builds |
-| `Release-Inno` | Unpackaged, self-contained build for Inno installer releases |
-| `Release-MSIX` | Packaged MSIX build path |
+| `Release-Inno` | Unpackaged, self-contained build for the Inno installer |
+| `Release-MSIX` | Packaged MSIX build |
+
+All build output goes to `build/` (binaries in `build/bin/<Platform>/<Configuration>/`, NuGet packages in `build/packages/`, installers in `build/dist/`). Deleting `build/` is always safe.
 
 Quick verification:
 
@@ -118,84 +101,64 @@ Also supported:
 ```powershell
 .\scripts\verify.ps1 -Configuration Release -Platform x64
 .\scripts\verify.ps1 -Configuration Release-Inno -Platform x64
-```
-
-The verification script restores NuGet packages, builds the solution, runs browser-extension JavaScript syntax checks, executes the native guard tests when the test binary is available, validates release artifacts for `Release-Inno` and `Release-MSIX`, and performs launch smoke unless you opt out.
-
-For non-interactive CI runners, use:
-
-```powershell
-.\scripts\verify.ps1 -Configuration Debug -Platform x64 -SkipLaunchSmoke
-```
-
-That mode is intended for build-and-test automation only. The GitHub Actions matrix keeps full interactive smoke on the `Debug` lane and runs the other configurations with `-SkipLaunchSmoke`. The smoke lane is pinned to a self-hosted runner labeled `interactive-desktop` so UI launch checks do not land on a service-only Windows session.
-
-Packaged local smoke is now part of the MSIX verify path:
-
-```powershell
 .\scripts\verify.ps1 -Configuration Release-MSIX -Platform x64
 ```
 
-That run installs the freshly built package, launches it by packaged identity, verifies the top-level window, checks second-launch restore if startup is hidden, uninstalls the smoke-test package during cleanup, and removes any dev-certificate trust entries that the smoke run added for the current user.
+The script restores NuGet packages, builds the solution, runs the extension JavaScript syntax checks, runs the native tests, validates release artifacts for `Release-Inno` and `Release-MSIX`, and performs a launch smoke test unless you pass `-SkipLaunchSmoke`.
+
+The `Release-MSIX` run installs the freshly built package, launches it by packaged identity, verifies the top-level window, checks second-launch restore, uninstalls the package during cleanup, and removes any dev-certificate trust entries it added.
+
+The GitHub Actions workflow in [.github/workflows/verify.yml](.github/workflows/verify.yml) runs the same script. It targets self-hosted Windows runners and is started manually (`workflow_dispatch`).
 
 ## Browser Extension Setup
 
 1. Open `chrome://extensions` or `edge://extensions`.
 2. Enable **Developer mode**.
-3. Click **Load unpacked**.
-4. Select the `browser-extension/` folder.
-5. Click the extension icon to open the companion popup, then choose whether hints are enabled and which supported sites can send them.
-6. Launch the desktop app once after install or update so it can refresh the per-user native-host registration.
-7. Keep the committed extension `key` stable unless you also update the app-side native-host allow-list, because native messaging is bound to the fixed extension ID.
+3. Click **Load unpacked** and select the `browser-extension/` folder.
+4. Launch the desktop app once so it registers the native-messaging host for its install path.
+5. Choose which sites may appear on Discord in the app, on the Music page under Players & services. The extension popup only switches hints on or off.
+6. Keep the committed extension `key` stable unless you also update the app-side allow-list, because native messaging is bound to the fixed extension ID.
 
-The extension communicates with the desktop app through Chromium native messaging using the per-user host name `com.lastprojects.lastrichpresence`. The native host forwards each hint into the running app over a local named pipe, and the extension does not auto-launch the app if it is closed.
+The extension talks to the app through Chromium native messaging (host `com.lastprojects.lastrichpresence`). The native host forwards each hint into the running app over a local named pipe, and it does not launch the app if it is closed.
 
 ## Release Packaging
 
-For installer-focused release steps, use the dedicated guide:
-
-- [packaging/INSTALLER_GUIDE.md](packaging/INSTALLER_GUIDE.md)
-
-Typical release outputs:
+See [packaging/INSTALLER_GUIDE.md](packaging/INSTALLER_GUIDE.md).
 
 - Inno installer: `build\dist\LastRichPresence-Setup-x64.exe`
-- MSIX build artifacts: produced from `Release-MSIX`
+- MSIX artifacts: `build\AppPackages\`
 
 ## Privacy and Network Notes
 
-- The optional browser extension sends local playback hints to the desktop app through native messaging and a local named-pipe hop inside the app process.
-- Media album-art fallback may issue outbound requests to `itunes.apple.com`.
-- If direct album art is unavailable and a thumbnail is available, the app can upload image bytes to Imgur for a fallback asset URL.
-- If you do not want browser album-art behavior, use the in-app browser privacy and album-art settings.
-
-## Testing and Contributor Notes
-
-- Automated coverage is currently limited to the native guard-test project in [tests/RefactorGuardTests](tests/RefactorGuardTests).
-- There is no broad UI or end-to-end automation yet.
-- A baseline GitHub Actions workflow is included in [.github/workflows/verify.yml](.github/workflows/verify.yml) and is designed for provisioned self-hosted Windows runners with the project toolchain installed. The `Debug` smoke lane additionally requires an `interactive-desktop` runner label.
-- Current builds may emit duplicate `WindowsAppRuntimeAutoInitializer` warnings; these are known build warnings.
-- Curated fallback app logos are bundled in `Assets\CreativeLogos` and `Assets\ProductiveLogos`.
-- Contributor workflow and repository standards are documented in [CONTRIBUTING.md](CONTRIBUTING.md).
+- Browser hints stay on your machine: native messaging plus a local named pipe.
+- Album art lookups may query `itunes.apple.com`.
+- When no album art is found and the player provides a thumbnail, the app can upload the image to Imgur to get a URL Discord can display. Turn off Show Album Art (Music page), or Suppress browser album art (Settings) for browser sources, to avoid this.
 
 ## Project Structure
 
 ```text
 Last Rich Presence/
 |- src/
-|  |- core/                 # Detection, presence building, settings, Discord IPC
-|  |- ui/                   # WinUI shell, pages, settings, tray, animations
-|- browser-extension/       # Optional MV3 companion extension
-|- packaging/               # App/MSIX manifests, icon resource, Inno Setup script and guide
-|- scripts/                 # Build and verification scripts
-|- tests/                   # Native guard tests
-|- Assets/                  # App branding and curated fallback logos
-|- Last Rich Presence.sln   # Visual Studio solution
+|  |- core/                  # Detectors, Discord IPC, settings storage, startup registration
+|  |  |- media/              # Media lane: source catalog and allowlist, session arbitration,
+|  |  |                      #   browser-hint bridge, privacy filter
+|  |  |- lanes/              # Creativity and Productivity lane controllers
+|  |  |- settings/           # Settings controller, JSON codec, launch-on-startup
+|  |- ui/                    # WinUI shell, pages, presenters, page state builders, tray
+|- browser-extension/        # Chromium MV3 companion extension
+|- packaging/                # App/MSIX manifests, icon resource, Inno Setup script and guide
+|- scripts/                  # Build and verification scripts
+|- tests/RefactorGuardTests/ # Native tests (media pipeline, settings, Discord IPC, lanes)
+|- Assets/                   # App branding and curated fallback logos
+|- Directory.Build.props     # Routes all build output into build/
+|- Last Rich Presence.sln
 ```
 
 ## Troubleshooting
 
-- If build fails with `LNK1201` or `LNK1104`, close any running app instance and rebuild.
-- If Rich Presence does not update, ensure Discord desktop is running.
-- If extension changes do not appear, reload the unpacked extension.
-- If startup settings do not apply for unpackaged installs, verify `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\LastRichPresence`.
-- If repeated launches appear to do nothing, the app may already be running in the tray; this is expected because the app redirects secondary launches to the existing instance.
+- **Something is playing but not on Discord.** Open the Home or Music page; it names the hidden source and the reason. Enable the app under Discovered apps, the service under Players & services, or install the browser extension.
+- **Build fails with `LNK1201` or `LNK1104`.** Close the running app and rebuild.
+- **Rich Presence does not update.** Make sure the Discord desktop app is running.
+- **Extension changes do not appear.** Reload the unpacked extension.
+- **Startup setting does not apply on unpackaged installs.** Check `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\LastRichPresence`.
+- **A second launch seems to do nothing.** The app is already running in the tray; secondary launches bring the existing window back.
