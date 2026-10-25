@@ -116,16 +116,6 @@ namespace winrt::Last_Rich_Presence::implementation
         m_settingsChangedCallback = std::move(callback);
     }
 
-    void ProductivityPageControl::SetSelectAllCallback(std::function<void()> callback)
-    {
-        m_selectAllCallback = std::move(callback);
-    }
-
-    void ProductivityPageControl::SetDeselectAllCallback(std::function<void()> callback)
-    {
-        m_deselectAllCallback = std::move(callback);
-    }
-
     void ProductivityPageControl::SetDetectedAppIcon(ImageSource const& source)
     {
         if (!source)
@@ -184,21 +174,13 @@ namespace winrt::Last_Rich_Presence::implementation
     void ProductivityPageControl::OnSelectAllAppsClicked(IInspectable const&, RoutedEventArgs const&)
     {
         SetAllAppFilterChecks(true);
-
-        if (m_selectAllCallback)
-        {
-            m_selectAllCallback();
-        }
+        NotifySettingsChanged();
     }
 
     void ProductivityPageControl::OnDeselectAllAppsClicked(IInspectable const&, RoutedEventArgs const&)
     {
         SetAllAppFilterChecks(false);
-
-        if (m_deselectAllCallback)
-        {
-            m_deselectAllCallback();
-        }
+        NotifySettingsChanged();
     }
 
     bool ProductivityPageControl::IsCheckedOrDefault(IReference<bool> const& value, bool defaultValue) noexcept

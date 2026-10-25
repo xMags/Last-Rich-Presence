@@ -14,8 +14,6 @@ namespace winrt::Last_Rich_Presence::implementation
         void ApplySettings(lrp::ui::CreativePageSettings const& settings);
         lrp::ui::CreativePageSettings ReadSettings();
         void SetSettingsChangedCallback(std::function<void(lrp::ui::CreativePageSettings const&)> callback);
-        void SetSelectAllCallback(std::function<void()> callback);
-        void SetDeselectAllCallback(std::function<void()> callback);
         void SetDetectedAppIcon(winrt::Microsoft::UI::Xaml::Media::ImageSource const& source);
         void ClearDetectedAppIcon();
         void ResetScrollPosition();
@@ -37,8 +35,6 @@ namespace winrt::Last_Rich_Presence::implementation
 
         bool m_suppressSettingsChanged{false};
         std::function<void(lrp::ui::CreativePageSettings const&)> m_settingsChangedCallback;
-        std::function<void()> m_selectAllCallback;
-        std::function<void()> m_deselectAllCallback;
     };
 }
 
