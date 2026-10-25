@@ -14,6 +14,8 @@
 #include "AppPage.h"
 #include "PageModels.h"
 #include "WindowTrayController.h"
+#include "media/BrowserHintPipeServer.h"
+#include "media/BrowserHintStore.h"
 #include "HomePageControl.xaml.h"
 #include "MusicPageControl.xaml.h"
 #include "ProductivityPageControl.xaml.h"
@@ -141,6 +143,10 @@ namespace winrt::Last_Rich_Presence::implementation
         lrp::settings::SettingsSaveResult SaveSettings();
         static std::wstring FormatTime(int totalSeconds);
 
+        // Declared before the pipe server so the server (whose worker writes into the
+        // store) is destroyed first.
+        lrp::media::BrowserHintStore m_hintStore;
+        lrp::media::BrowserHintPipeServer m_hintPipeServer;
         std::shared_ptr<MediaDetector> m_mediaDetector;
         std::shared_ptr<PresenceManager> m_presence;
         std::shared_ptr<ProductiveDetector> m_productiveDetector;

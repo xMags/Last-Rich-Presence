@@ -233,6 +233,13 @@
     <ClInclude Include="src\core\MediaDetector.h" />
     <ClInclude Include="src\core\DiscordRPC.h" />
     <ClInclude Include="src\core\PresenceManager.h" />
+    <ClInclude Include="src\core\media\BrowserHintPipeServer.h" />
+    <ClInclude Include="src\core\media\MediaPrivacyFilter.h" />
+    <ClInclude Include="src\core\media\BrowserHintMerger.h" />
+    <ClInclude Include="src\core\media\BrowserHintStore.h" />
+    <ClInclude Include="src\core\media\BrowserHintParser.h" />
+    <ClInclude Include="src\core\media\BrowserHint.h" />
+    <ClInclude Include="src\core\media\MediaInfo.h" />
   </ItemGroup>
   <ItemGroup>
     <ApplicationDefinition Include="src\ui\App.xaml" />
@@ -285,6 +292,19 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="src\core\PresenceManager.cpp" />
+    <ClCompile Include="src\core\media\BrowserHintPipeServer.cpp" />
+    <ClCompile Include="src\core\media\MediaPrivacyFilter.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="src\core\media\BrowserHintMerger.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="src\core\media\BrowserHintStore.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="src\core\media\BrowserHintParser.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="$(GeneratedFilesDir)module.g.cpp" />
   </ItemGroup>
   <ItemGroup>
