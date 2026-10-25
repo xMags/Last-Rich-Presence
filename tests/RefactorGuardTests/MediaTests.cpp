@@ -13,6 +13,7 @@
 #include "settings/SettingsJsonCodec.h"
 
 #include <chrono>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -265,6 +266,81 @@ namespace
         ExpectEqual(lrp::media::AssetKeyForSource(L"app:fooplayer"), std::string("music"), "Unknown sources use the generic asset.");
         Expect(lrp::media::FindCatalogEntryForSite(L"YOUTUBE") != nullptr, "Site keys are matched case-insensitively.");
         Expect(lrp::media::FindCatalogEntryForSite(L"netflix") == nullptr, "Unsupported sites are not in the catalog.");
+    }
+
+    void TestMediaCatalogCoverage()
+    {
+        struct Case
+        {
+            const wchar_t* appId;
+            const wchar_t* expectedKey;
+        };
+
+        // Real app ids reported by these players; installed web apps (PWAs) included.
+        const Case cases[] = {
+            { L"music.youtube.com-5929F88E_vezhnr0wkvrcy!App", L"youtube_music" },
+            { L"electron.app.YouTube Music", L"youtube_music" },
+            { L"com.squirrel.youtube_music_desktop_app.youtube-music-desktop-app", L"youtube_music" },
+            { L"www.youtube.com-54E21B02_pd8mbgmqs65xy!App", L"youtube" },
+            { L"YouTube.exe", L"youtube" },
+            { L"music.amazon.com-A4232AAE_pwn81ww419gp8!App", L"amazon_music" },
+            { L"Amazon.Music", L"amazon_music" },
+            { L"music.apple.com-A5F611C_7vh1tm7h3g5s0!App", L"apple_music" },
+            { L"electron.app.Bandcamp", L"bandcamp" },
+            { L"PandoraMediaInc.29680B314EFC2_n619g4d5j0fnw!App", L"pandora" },
+            { L"com.squirrel.Qobuz.Qobuz", L"qobuz" },
+            { L"Audiomack.exe", L"audiomack" },
+            { L"com.squirrel.anghami.Anghami", L"anghami" },
+            { L"com.kkbox.electron-app", L"kkbox" },
+            { L"A025C540.Yandex.Music_vfvw9svesycw6!App", L"yandex_music" },
+            { L"ru.yandex.desktop.music", L"yandex_music" },
+            { L"C:\\Apps\\\u042f\u043d\u0434\u0435\u043a\u0441 \u041c\u0443\u0437\u044b\u043a\u0430.exe", L"yandex_music" },
+            { L"cloudmusic.exe", L"netease_cloud_music" },
+            { L"QQMusic.exe", L"qq_music" },
+            { L"KuGou.exe", L"kugou" },
+            { L"com.kakaoent.melon.player", L"melon" },
+            { L"electron.app.SiriusXM", L"siriusxm" },
+            { L"IDAGIO.exe", L"idagio" },
+            { L"CiderCollective.Cider_a6qxe093bx5xj!App", L"cider" },
+            { L"spotube.exe", L"spotube" },
+            { L"tv.plex.plexamp", L"plexamp" },
+            { L"Roon.exe", L"roon" },
+            { L"org.jeffvli.feishin", L"feishin" },
+            { L"Supersonic.exe", L"supersonic" },
+            { L"Sonixd.exe", L"sonixd" },
+            { L"Finamp.exe", L"finamp" },
+            { L"MediaMonkey.exe", L"mediamonkey" },
+            { L"wacup.exe", L"wacup" },
+            { L"strawberry.exe", L"strawberry" },
+            { L"com.digimezzo.dopamine", L"dopamine" },
+            { L"harmonoid.exe", L"harmonoid" },
+            { L"audacious.exe", L"audacious" },
+            { L"Tauon Music Box.exe", L"tauon" },
+            { L"fooyin.exe", L"fooyin" },
+            { L"VideoLAN.VLC_paz6r1rewnh0a!App", L"vlc" },
+        };
+        for (const auto& testCase : cases)
+        {
+            auto identity = lrp::media::IdentifyMediaSource(testCase.appId);
+            ExpectEqual(identity.sourceKey, std::wstring(testCase.expectedKey), "Known player app ids map to their catalog entry.");
+        }
+
+        // Messengers, video services and the Yandex browser are deliberately not catalog sources.
+        for (const auto* appId : { L"Telegram.TelegramDesktop", L"4DF9E0F8.Netflix_mcm4njqhnhss8!Netflix.App", L"mpc-hc64.exe" })
+        {
+            auto identity = lrp::media::IdentifyMediaSource(appId);
+            Expect(!identity.catalogEntry && !identity.isBrowser, "Non-music apps stay discovered apps.");
+        }
+        Expect(lrp::media::IdentifyMediaSource(L"Yandex").isBrowser, "Yandex Music tokens do not swallow the Yandex browser.");
+
+        std::set<std::wstring_view> keys;
+        for (const auto& entry : lrp::media::MediaCatalog())
+        {
+            Expect(!entry.key.empty() && !entry.displayName.empty(), "Catalog entries have a key and a name.");
+            Expect(keys.insert(entry.key).second, "Catalog keys are unique.");
+            Expect(!entry.appIdTokens.empty() || !entry.extensionSiteKey.empty(),
+                "Every catalog entry is reachable from a desktop app or a website.");
+        }
     }
 
     void TestMediaSourcePolicy()
@@ -645,6 +721,7 @@ namespace lrp::tests
         TestBrowserHintParserClearAndCaps();
         TestBrowserHintStoreFreshnessAndSequence();
         TestMediaSourceIdentity();
+        TestMediaCatalogCoverage();
         TestMediaSourcePolicy();
         TestMediaSourcePolicyCapAndSanitize();
         TestArbiterShowsAllowedDesktopSource();
