@@ -312,9 +312,10 @@
                         <Button Grid.Column="2" Content="Import Settings" Margin="8,0,0,0"
                                 Click="OnImportSettingsClicked"/>
                     </Grid>
-                    <TextBlock Text="Export/Import uses settings-export.json in the app local data folder."
+                    <TextBlock Text="Export/Import uses settings-export.json in %LOCALAPPDATA%\LastProjects\LastRichPresence, next to settings.json."
                                Style="{StaticResource CaptionTextBlockStyle}"
-                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               TextWrapping="Wrap"/>
                 </StackPanel>
             </Border>
 
