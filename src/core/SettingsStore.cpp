@@ -163,9 +163,6 @@ namespace lrp::settings
         registryOverrides.hasStartMinimizedToTray = startup::TryReadUserPreferenceBool(
             startup::kStartMinimizedRegistryValueName,
             registryOverrides.startMinimizedToTray);
-        registryOverrides.hasShowDefaultIdleStatus = startup::TryReadUserPreferenceBool(
-            startup::kShowDefaultIdleStatusRegistryValueName,
-            registryOverrides.showDefaultIdleStatus);
 
         const bool actualRunStartupEnabled = startup::IsRunStartupEnabledForCurrentExecutable();
         const PersistedSettings defaults{};
@@ -250,7 +247,13 @@ namespace lrp::settings
 
         writeRegistryBool(startup::kLaunchOnStartupRegistryValueName, settings.behavior.launchOnStartup);
         writeRegistryBool(startup::kStartMinimizedRegistryValueName, settings.behavior.startMinimizedToTray);
-        writeRegistryBool(startup::kShowDefaultIdleStatusRegistryValueName, settings.media.showDefaultIdleStatus);
+
+        if (!startup::DeleteUserPreference(startup::kLegacyShowDefaultIdleStatusRegistryValueName))
+        {
+            result.registrySucceeded = false;
+            AppendIssue(result.issues, startup::kLegacyShowDefaultIdleStatusRegistryValueName,
+                L"Failed to remove the obsolete registry-backed preference.");
+        }
 
         return result;
     }

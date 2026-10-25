@@ -165,4 +165,10 @@ namespace lrp::startup
         RegCloseKey(settingsKey);
         return setResult == ERROR_SUCCESS;
     }
+
+    bool DeleteUserPreference(const wchar_t* valueName)
+    {
+        const auto deleteResult = RegDeleteKeyValueW(HKEY_CURRENT_USER, kAppSettingsRegistryPath, valueName);
+        return deleteResult == ERROR_SUCCESS || deleteResult == ERROR_FILE_NOT_FOUND;
+    }
 }

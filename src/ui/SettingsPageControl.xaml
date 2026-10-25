@@ -91,24 +91,6 @@
                                       Toggled="OnSettingsToggleChanged"
                                       VerticalAlignment="Center"/>
                     </Grid>
-
-                    <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}"/>
-
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <StackPanel VerticalAlignment="Center">
-                            <TextBlock Text="Show Default Idle Status" Style="{StaticResource BodyStrongTextBlockStyle}"/>
-                            <TextBlock Text="When idle, show: &quot;Playing Last Rich Presence - Waiting for media or activity&quot;"
-                                       Style="{StaticResource CaptionTextBlockStyle}"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                        </StackPanel>
-                        <ToggleSwitch Grid.Column="1" x:Name="DefaultIdleStatusToggle" IsOn="True"
-                                      Toggled="OnSettingsToggleChanged"
-                                      VerticalAlignment="Center"/>
-                    </Grid>
                 </StackPanel>
             </Border>
 

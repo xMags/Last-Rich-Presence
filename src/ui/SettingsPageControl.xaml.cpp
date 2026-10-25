@@ -77,7 +77,6 @@ namespace winrt::Last_Rich_Presence::implementation
         LaunchOnStartupToggle().IsOn(settings.launchOnStartup);
         StartMinimizedToggle().IsOn(settings.startMinimizedToTray);
         TrayLeftClickToggle().IsOn(settings.trayLeftClickToggles);
-        DefaultIdleStatusToggle().IsOn(settings.showDefaultIdleStatus);
 
         MediaActivityTypeCombo().SelectedIndex(settings.mediaActivityTypeIndex);
         CreativeActivityTypeCombo().SelectedIndex(settings.creativeActivityTypeIndex);
@@ -103,7 +102,6 @@ namespace winrt::Last_Rich_Presence::implementation
         settings.launchOnStartup = self->LaunchOnStartupToggle().IsOn();
         settings.startMinimizedToTray = self->StartMinimizedToggle().IsOn();
         settings.trayLeftClickToggles = self->TrayLeftClickToggle().IsOn();
-        settings.showDefaultIdleStatus = self->DefaultIdleStatusToggle().IsOn();
 
         settings.mediaActivityTypeIndex = self->MediaActivityTypeCombo().SelectedIndex();
         settings.creativeActivityTypeIndex = self->CreativeActivityTypeCombo().SelectedIndex();
