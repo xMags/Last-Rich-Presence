@@ -1,0 +1,49 @@
+name: Verify
+
+# Manual only: the matrix targets self-hosted runners with the full VS toolchain.
+on:
+  workflow_dispatch:
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - configuration: Debug
+            runner_labels: '["self-hosted","Windows","X64","interactive-desktop"]'
+            skip_launch_smoke: "false"
+          - configuration: Release
+            runner_labels: '["self-hosted","Windows","X64"]'
+            skip_launch_smoke: "true"
+          - configuration: Release-Inno
+            runner_labels: '["self-hosted","Windows","X64"]'
+            skip_launch_smoke: "true"
+          - configuration: Release-MSIX
+            runner_labels: '["self-hosted","Windows","X64"]'
+            skip_launch_smoke: "true"
+    runs-on: ${{ fromJSON(matrix.runner_labels) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Setup NuGet
+        uses: NuGet/setup-nuget@v2
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Run verification
+        shell: pwsh
+        run: |
+          if ('${{ matrix.skip_launch_smoke }}' -eq 'true') {
+            .\scripts\verify.ps1 -Configuration '${{ matrix.configuration }}' -Platform x64 -SkipLaunchSmoke
+          }
+          else {
+            .\scripts\verify.ps1 -Configuration '${{ matrix.configuration }}' -Platform x64
+          }
