@@ -32,7 +32,11 @@ The app is single-instance, tray-first, can start minimized to tray, and remembe
 
 Windows reports every app that plays audio or video, including browsers, messaging apps, and games. Version 3 shares media only from sources you have allowed, in three layers:
 
-1. **Players & services.** A curated list (Spotify, Apple Music, YouTube Music, YouTube, Amazon Music, Deezer, TIDAL, SoundCloud, Bandcamp, Mixcloud, Twitch, JioSaavn, Gaana, Wynk Music, iTunes, Media Player, foobar2000, MusicBee, AIMP, Winamp, VLC). Each one can be switched off on the Music page. All are on by default.
+1. **Players & services.** A curated list of music sources. Each one can be switched off on the Music page. All are on by default.
+   - Streaming services: Spotify, Apple Music, YouTube Music, YouTube, Amazon Music, Deezer, TIDAL, SoundCloud, Bandcamp, Mixcloud, Twitch, JioSaavn, Gaana, Wynk Music, Pandora, Qobuz, Audiomack, Anghami, KKBOX, Yandex Music, NetEase Cloud Music, QQ Music, KuGou, Melon, SiriusXM, IDAGIO.
+   - Third-party and self-hosted clients: Cider, Spotube, Plexamp, Roon, Feishin, Supersonic, Sonixd, Finamp.
+   - Local players: Media Player, iTunes, foobar2000, MusicBee, MediaMonkey, AIMP, Winamp, WACUP, Strawberry, Dopamine, Harmonoid, Audacious, Tauon, fooyin, VLC.
+   - Installed web apps (for example YouTube or YouTube Music installed from Edge) count as the service itself. Websites in a browser tab need the companion extension. It does not recognise the websites of Pandora and the services listed after it yet, so those are matched as desktop apps only.
 2. **Discovered apps.** Any other app that plays media through Windows is listed the first time it plays something, unchecked. It stays hidden from Discord until you check it. Forget removes it from the list.
 3. **Browsers.** A browser tab is shared only when the companion extension confirms it is one of the supported sites and that site is enabled. Every other tab is hidden, whatever its title says. Firefox has no companion extension, so Firefox media is never shared.
 

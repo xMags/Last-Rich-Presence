@@ -2,6 +2,7 @@
 
 #include "PageModels.h"
 #include "SettingsModels.h"
+#include "TextUtilities.h"
 #include "media/MediaSourceCatalog.h"
 #include "media/MediaSourcePolicy.h"
 
@@ -38,6 +39,13 @@ namespace lrp::ui
                 DescribeCatalogSourceReach(entry),
                 lrp::media::IsCatalogSourceEnabled(sources, entry.key) });
         }
+
+        // The catalog is ordered for app-id matching; the page lists it alphabetically.
+        std::stable_sort(result.catalogSources.begin(), result.catalogSources.end(),
+            [](const auto& left, const auto& right)
+            {
+                return lrp::ToLowerCopy(left.displayName) < lrp::ToLowerCopy(right.displayName);
+            });
 
         // Newest discoveries first: that is the app the user most likely just noticed.
         auto discovered = sources.discovered;

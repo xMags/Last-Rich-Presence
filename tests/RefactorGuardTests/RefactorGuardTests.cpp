@@ -487,6 +487,10 @@ namespace
             }
         }
         Expect(sawVlc, "Music UI binder should include VLC.");
+        Expect(std::is_sorted(musicSettings.catalogSources.begin(), musicSettings.catalogSources.end(),
+                   [](const auto& left, const auto& right)
+                   { return lrp::ToLowerCopy(left.displayName) < lrp::ToLowerCopy(right.displayName); }),
+            "Music UI binder should list catalog sources alphabetically.");
         ExpectEqual(musicSettings.discoveredSources.size(), size_t(2), "Music UI binder should list discovered sources.");
         ExpectEqual(musicSettings.discoveredSources.front().key, std::wstring(L"app:newplayer"),
             "Discovered sources should be listed newest first.");

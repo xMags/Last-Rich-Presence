@@ -13,48 +13,118 @@ namespace
 
     // Desktop app ids are matched by substring on the normalized id, the same way
     // the pre-allowlist source resolver identified players.
+    // Installed web apps (PWAs) report ids such as "music.youtube.com-5929F88E_...!App",
+    // so a service's host name doubles as a token where it has one.
     constexpr std::array<std::wstring_view, 1> kSpotifyTokens{ L"spotify" };
-    constexpr std::array<std::wstring_view, 2> kAppleMusicTokens{ L"applemusic", L"apple music" };
+    constexpr std::array<std::wstring_view, 3> kAppleMusicTokens{ L"applemusic", L"apple music", L"music.apple.com" };
     constexpr std::array<std::wstring_view, 1> kITunesTokens{ L"itunes" };
-    constexpr std::array<std::wstring_view, 3> kYouTubeMusicTokens{ L"youtube-music", L"youtubemusic", L"ytmusic" };
-    constexpr std::array<std::wstring_view, 2> kAmazonMusicTokens{ L"amazonmusic", L"amazon music" };
+    constexpr std::array<std::wstring_view, 6> kYouTubeMusicTokens{
+        L"youtube-music", L"youtubemusic", L"ytmusic", L"youtube music", L"youtube_music", L"music.youtube.com" };
+    constexpr std::array<std::wstring_view, 1> kYouTubeTokens{ L"youtube" };
+    constexpr std::array<std::wstring_view, 4> kAmazonMusicTokens{
+        L"amazonmusic", L"amazon music", L"amazon.music", L"music.amazon." };
     constexpr std::array<std::wstring_view, 1> kDeezerTokens{ L"deezer" };
     constexpr std::array<std::wstring_view, 1> kTidalTokens{ L"tidal" };
     constexpr std::array<std::wstring_view, 1> kSoundCloudTokens{ L"soundcloud" };
+    constexpr std::array<std::wstring_view, 1> kBandcampTokens{ L"bandcamp" };
     constexpr std::array<std::wstring_view, 2> kJioSaavnTokens{ L"jiosaavn", L"saavn" };
     constexpr std::array<std::wstring_view, 1> kGaanaTokens{ L"gaana" };
     constexpr std::array<std::wstring_view, 1> kWynkTokens{ L"wynk" };
+    constexpr std::array<std::wstring_view, 1> kPandoraTokens{ L"pandora" };
+    constexpr std::array<std::wstring_view, 1> kQobuzTokens{ L"qobuz" };
+    constexpr std::array<std::wstring_view, 1> kAudiomackTokens{ L"audiomack" };
+    constexpr std::array<std::wstring_view, 1> kAnghamiTokens{ L"anghami" };
+    constexpr std::array<std::wstring_view, 1> kKkboxTokens{ L"kkbox" };
+    // Not "yandex" alone: that prefix is the Yandex browser. The Cyrillic tokens match the
+    // desktop app's executable, named "Yandex Music" in Russian; both cases are listed because towlower only
+    // folds non-ASCII letters under some C runtime locales.
+    constexpr std::array<std::wstring_view, 4> kYandexMusicTokens{
+        L"yandex.music",
+        L"yandex.desktop.music",
+        L"\u044f\u043d\u0434\u0435\u043a\u0441 \u043c\u0443\u0437\u044b\u043a\u0430",
+        L"\u042f\u043d\u0434\u0435\u043a\u0441 \u041c\u0443\u0437\u044b\u043a\u0430" };
+    constexpr std::array<std::wstring_view, 1> kNetEaseCloudMusicTokens{ L"cloudmusic" };
+    constexpr std::array<std::wstring_view, 1> kQqMusicTokens{ L"qqmusic" };
+    constexpr std::array<std::wstring_view, 1> kKuGouTokens{ L"kugou" };
+    constexpr std::array<std::wstring_view, 1> kMelonTokens{ L"kakaoent.melon" };
+    constexpr std::array<std::wstring_view, 1> kSiriusXmTokens{ L"siriusxm" };
+    constexpr std::array<std::wstring_view, 1> kIdagioTokens{ L"idagio" };
+    constexpr std::array<std::wstring_view, 1> kCiderTokens{ L"cider" };
+    constexpr std::array<std::wstring_view, 1> kSpotubeTokens{ L"spotube" };
+    constexpr std::array<std::wstring_view, 1> kPlexampTokens{ L"plexamp" };
+    constexpr std::array<std::wstring_view, 1> kRoonTokens{ L"roon" };
+    constexpr std::array<std::wstring_view, 1> kFeishinTokens{ L"feishin" };
+    constexpr std::array<std::wstring_view, 1> kSupersonicTokens{ L"supersonic" };
+    constexpr std::array<std::wstring_view, 1> kSonixdTokens{ L"sonixd" };
+    constexpr std::array<std::wstring_view, 1> kFinampTokens{ L"finamp" };
     constexpr std::array<std::wstring_view, 1> kMediaPlayerTokens{ L"zunemusic" };
     constexpr std::array<std::wstring_view, 1> kFoobarTokens{ L"foobar2000" };
     constexpr std::array<std::wstring_view, 1> kMusicBeeTokens{ L"musicbee" };
+    constexpr std::array<std::wstring_view, 1> kMediaMonkeyTokens{ L"mediamonkey" };
     constexpr std::array<std::wstring_view, 1> kAimpTokens{ L"aimp" };
     constexpr std::array<std::wstring_view, 1> kWinampTokens{ L"winamp" };
+    constexpr std::array<std::wstring_view, 1> kWacupTokens{ L"wacup" };
+    constexpr std::array<std::wstring_view, 1> kStrawberryTokens{ L"strawberry" };
+    constexpr std::array<std::wstring_view, 1> kDopamineTokens{ L"dopamine" };
+    constexpr std::array<std::wstring_view, 1> kHarmonoidTokens{ L"harmonoid" };
+    constexpr std::array<std::wstring_view, 1> kAudaciousTokens{ L"audacious" };
+    constexpr std::array<std::wstring_view, 1> kTauonTokens{ L"tauon" };
+    constexpr std::array<std::wstring_view, 1> kFooyinTokens{ L"fooyin" };
     constexpr std::array<std::wstring_view, 1> kVlcTokens{ L"vlc" };
 
     // Order matters for matching: more specific services first (YouTube Music before YouTube).
-    const std::array<MediaCatalogEntry, 21> kCatalog{ {
+    // Sources without curated Discord art use the generic "music" asset.
+    const auto kCatalog = std::to_array<MediaCatalogEntry>({
         { L"spotify", L"Spotify", L"spotify", MediaKind::Music, "spotify", kSpotifyTokens },
         { L"apple_music", L"Apple Music", L"apple_music", MediaKind::Music, "applemusic", kAppleMusicTokens },
         { L"itunes", L"iTunes", L"", MediaKind::Music, "itunes", kITunesTokens },
         { L"youtube_music", L"YouTube Music", L"youtube_music", MediaKind::Music, "youtubemusic", kYouTubeMusicTokens },
-        { L"youtube", L"YouTube", L"youtube", MediaKind::Video, "youtube", {} },
+        { L"youtube", L"YouTube", L"youtube", MediaKind::Video, "youtube", kYouTubeTokens },
         { L"amazon_music", L"Amazon Music", L"amazon_music", MediaKind::Music, "amazon", kAmazonMusicTokens },
         { L"deezer", L"Deezer", L"deezer", MediaKind::Music, "deezer", kDeezerTokens },
         { L"tidal", L"TIDAL", L"tidal", MediaKind::Music, "tidal", kTidalTokens },
         { L"soundcloud", L"SoundCloud", L"soundcloud", MediaKind::Music, "soundcloud", kSoundCloudTokens },
-        { L"bandcamp", L"Bandcamp", L"bandcamp", MediaKind::Music, "bandcamp", {} },
+        { L"bandcamp", L"Bandcamp", L"bandcamp", MediaKind::Music, "bandcamp", kBandcampTokens },
         { L"mixcloud", L"Mixcloud", L"mixcloud", MediaKind::Music, "music", {} },
         { L"twitch", L"Twitch", L"twitch", MediaKind::Video, "twitch", {} },
         { L"jiosaavn", L"JioSaavn", L"jiosaavn", MediaKind::Music, "music", kJioSaavnTokens },
         { L"gaana", L"Gaana", L"gaana", MediaKind::Music, "music", kGaanaTokens },
         { L"wynk", L"Wynk Music", L"wynk", MediaKind::Music, "music", kWynkTokens },
+        { L"pandora", L"Pandora", L"", MediaKind::Music, "music", kPandoraTokens },
+        { L"qobuz", L"Qobuz", L"", MediaKind::Music, "music", kQobuzTokens },
+        { L"audiomack", L"Audiomack", L"", MediaKind::Music, "music", kAudiomackTokens },
+        { L"anghami", L"Anghami", L"", MediaKind::Music, "music", kAnghamiTokens },
+        { L"kkbox", L"KKBOX", L"", MediaKind::Music, "music", kKkboxTokens },
+        { L"yandex_music", L"Yandex Music", L"", MediaKind::Music, "music", kYandexMusicTokens },
+        { L"netease_cloud_music", L"NetEase Cloud Music", L"", MediaKind::Music, "music", kNetEaseCloudMusicTokens },
+        { L"qq_music", L"QQ Music", L"", MediaKind::Music, "music", kQqMusicTokens },
+        { L"kugou", L"KuGou", L"", MediaKind::Music, "music", kKuGouTokens },
+        { L"melon", L"Melon", L"", MediaKind::Music, "music", kMelonTokens },
+        { L"siriusxm", L"SiriusXM", L"", MediaKind::Music, "music", kSiriusXmTokens },
+        { L"idagio", L"IDAGIO", L"", MediaKind::Music, "music", kIdagioTokens },
+        { L"cider", L"Cider", L"", MediaKind::Music, "music", kCiderTokens },
+        { L"spotube", L"Spotube", L"", MediaKind::Music, "music", kSpotubeTokens },
+        { L"plexamp", L"Plexamp", L"", MediaKind::Music, "music", kPlexampTokens },
+        { L"roon", L"Roon", L"", MediaKind::Music, "music", kRoonTokens },
+        { L"feishin", L"Feishin", L"", MediaKind::Music, "music", kFeishinTokens },
+        { L"supersonic", L"Supersonic", L"", MediaKind::Music, "music", kSupersonicTokens },
+        { L"sonixd", L"Sonixd", L"", MediaKind::Music, "music", kSonixdTokens },
+        { L"finamp", L"Finamp", L"", MediaKind::Music, "music", kFinampTokens },
         { L"media_player", L"Media Player", L"", MediaKind::Music, "groove", kMediaPlayerTokens },
         { L"foobar2000", L"foobar2000", L"", MediaKind::Music, "foobar", kFoobarTokens },
         { L"musicbee", L"MusicBee", L"", MediaKind::Music, "musicbee", kMusicBeeTokens },
+        { L"mediamonkey", L"MediaMonkey", L"", MediaKind::Music, "music", kMediaMonkeyTokens },
         { L"aimp", L"AIMP", L"", MediaKind::Music, "aimp", kAimpTokens },
         { L"winamp", L"Winamp", L"", MediaKind::Music, "music", kWinampTokens },
+        { L"wacup", L"WACUP", L"", MediaKind::Music, "music", kWacupTokens },
+        { L"strawberry", L"Strawberry", L"", MediaKind::Music, "music", kStrawberryTokens },
+        { L"dopamine", L"Dopamine", L"", MediaKind::Music, "music", kDopamineTokens },
+        { L"harmonoid", L"Harmonoid", L"", MediaKind::Music, "music", kHarmonoidTokens },
+        { L"audacious", L"Audacious", L"", MediaKind::Music, "music", kAudaciousTokens },
+        { L"tauon", L"Tauon", L"", MediaKind::Music, "music", kTauonTokens },
+        { L"fooyin", L"fooyin", L"", MediaKind::Music, "music", kFooyinTokens },
         { L"vlc", L"VLC", L"", MediaKind::Music, "vlc", kVlcTokens },
-    } };
+    });
 
     struct BrowserSignature
     {
