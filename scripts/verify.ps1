@@ -81,7 +81,10 @@ function Find-NuGet {
 function Find-InnoCompiler {
     $candidates = @(
         "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
-        "${env:ProgramFiles}\Inno Setup 6\ISCC.exe"
+        "${env:ProgramFiles}\Inno Setup 6\ISCC.exe",
+        # Per-user install location (the Inno Setup installer default for non-admin installs).
+        "${env:LOCALAPPDATA}\Programs\Inno Setup 6\ISCC.exe",
+        (Get-Command ISCC.exe -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source)
     )
 
     foreach ($candidate in $candidates) {
@@ -119,7 +122,8 @@ function Get-ExpectedAppOutputExePath {
         [string]$Platform
     )
 
-    Join-Path $RepoRoot "$Platform\$Configuration\Last Rich Presence\Last_Rich_Presence.exe"
+    # Mirrors OutDir in Directory.Build.props.
+    Join-Path $RepoRoot "build\bin\$Platform\$Configuration\Last Rich Presence\Last_Rich_Presence.exe"
 }
 
 function Get-ExpectedAppOutputExe {
@@ -145,6 +149,9 @@ function Get-ExpectedAppOutputExe {
 function Get-ExpectedTestExecutable {
     param(
         [Parameter(Mandatory = $true)]
+        [string]$RepoRoot,
+
+        [Parameter(Mandatory = $true)]
         [System.IO.FileInfo]$Project,
 
         [Parameter(Mandatory = $true)]
@@ -155,7 +162,8 @@ function Get-ExpectedTestExecutable {
     )
 
     $projectName = [System.IO.Path]::GetFileNameWithoutExtension($Project.Name)
-    $expectedExe = Join-Path $Project.DirectoryName "bin\$Platform\$Configuration\$projectName.exe"
+    # Mirrors OutDir in Directory.Build.props.
+    $expectedExe = Join-Path $RepoRoot "build\bin\$Platform\$Configuration\$projectName\$projectName.exe"
     if (-not (Test-Path $expectedExe)) {
         throw "Expected built test executable was not found: $expectedExe"
     }
@@ -453,7 +461,7 @@ function Get-PackagedManifestInfo {
         [string]$RepoRoot
     )
 
-    $manifestPath = Join-Path $RepoRoot "Package.appxmanifest"
+    $manifestPath = Join-Path $RepoRoot "packaging\Package.appxmanifest"
     if (-not (Test-Path $manifestPath)) {
         throw "Package.appxmanifest was not found: $manifestPath"
     }
@@ -490,7 +498,7 @@ function Get-PackagedArtifactState {
         [string]$RepoRoot
     )
 
-    $appPackagesRoot = Join-Path $RepoRoot "AppPackages"
+    $appPackagesRoot = Join-Path $RepoRoot "build\AppPackages"
     $state = @{}
     if (-not (Test-Path $appPackagesRoot)) {
         return $state
@@ -517,7 +525,7 @@ function Get-PackagedBuildArtifacts {
         [string]$Platform
     )
 
-    $appPackagesRoot = Join-Path $RepoRoot "AppPackages"
+    $appPackagesRoot = Join-Path $RepoRoot "build\AppPackages"
     if (-not (Test-Path $appPackagesRoot)) {
         throw "AppPackages output root was not found: $appPackagesRoot"
     }
@@ -588,7 +596,7 @@ function Get-ExpectedInstallerArtifactPath {
         [string]$RepoRoot
     )
 
-    Join-Path $RepoRoot "dist\LastRichPresence-Setup-x64.exe"
+    Join-Path $RepoRoot "build\dist\LastRichPresence-Setup-x64.exe"
 }
 
 function Invoke-InnoInstallerBuildValidation {
@@ -604,7 +612,7 @@ function Invoke-InnoInstallerBuildValidation {
         return
     }
 
-    $scriptPath = Join-Path $RepoRoot "installer\LastRichPresence.iss"
+    $scriptPath = Join-Path $RepoRoot "packaging\LastRichPresence.iss"
     if (-not (Test-Path $scriptPath)) {
         throw "Inno Setup script was not found: $scriptPath"
     }
@@ -933,7 +941,7 @@ Invoke-Step -Name "Restore packages" -Action {
 
 Invoke-Step -Name "Build solution" -Action {
     if ($Configuration -eq "Release-MSIX") {
-        & $msbuildPath $solutionPath -t:Build "-p:Configuration=$Configuration" "-p:Platform=$Platform" "-p:GenerateAppxPackageOnBuild=true" "-p:AppxPackageDir=$repoRoot\\AppPackages\\" -m
+        & $msbuildPath $solutionPath -t:Build "-p:Configuration=$Configuration" "-p:Platform=$Platform" "-p:GenerateAppxPackageOnBuild=true" "-p:AppxPackageDir=$repoRoot\\build\\AppPackages\\" -m
         if ($LASTEXITCODE -ne 0) {
             throw "Build failed with exit code $LASTEXITCODE"
         }
@@ -996,8 +1004,10 @@ Invoke-Step -Name "Extension JS syntax checks" -Action {
 }
 
 Invoke-Step -Name "Native tests" -Action {
-    $testProjects = @(Get-ChildItem -Path $repoRoot -Recurse -Include *Test*.vcxproj, *Tests*.vcxproj -File)
-    $ctestFiles = @(Get-ChildItem -Path $repoRoot -Recurse -Filter CTestTestfile.cmake -File)
+    # Only tests\ is scanned: build\packages holds third-party trees we must not walk.
+    $testsRoot = Join-Path $repoRoot "tests"
+    $testProjects = @(Get-ChildItem -Path $testsRoot -Recurse -Include *Test*.vcxproj, *Tests*.vcxproj -File)
+    $ctestFiles = @(Get-ChildItem -Path $testsRoot -Recurse -Filter CTestTestfile.cmake -File)
 
     if ($testProjects.Count -eq 0 -and $ctestFiles.Count -eq 0) {
         Write-Host "No native test projects were found. Build + JS checks are used as smoke verification."
@@ -1005,7 +1015,7 @@ Invoke-Step -Name "Native tests" -Action {
     }
 
     foreach ($project in $testProjects) {
-        $candidateExe = Get-ExpectedTestExecutable -Project $project -Configuration $Configuration -Platform $Platform
+        $candidateExe = Get-ExpectedTestExecutable -RepoRoot $repoRoot -Project $project -Configuration $Configuration -Platform $Platform
         Write-Host "Running $candidateExe"
         & $candidateExe
         if ($LASTEXITCODE -ne 0) {

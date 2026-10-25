@@ -1,0 +1,23 @@
+<Project>
+  <!--
+    Every build artifact (binaries, intermediates, XAML/CppWinRT generated sources,
+    restored NuGet packages, installers, MSIX packages) lives under build\ so the
+    repository root only holds source. Imported automatically by MSBuild before
+    Microsoft.Cpp.Default.props, which is early enough for OutDir to count as
+    "specified" and win over the AppContainer defaults.
+
+    Configuration/Platform are normally global properties from the solution or
+    scripts\verify.ps1. The fallbacks mirror the C++ targets' own defaults so a
+    bare "msbuild project.vcxproj" still lands in a sensible folder.
+  -->
+  <PropertyGroup>
+    <LrpBuildRoot>$(MSBuildThisFileDirectory)build\</LrpBuildRoot>
+    <LrpConfiguration>$(Configuration)</LrpConfiguration>
+    <LrpConfiguration Condition="'$(LrpConfiguration)' == ''">Debug</LrpConfiguration>
+    <LrpPlatform>$(Platform)</LrpPlatform>
+    <LrpPlatform Condition="'$(LrpPlatform)' == ''">Win32</LrpPlatform>
+    <OutDir>$(LrpBuildRoot)bin\$(LrpPlatform)\$(LrpConfiguration)\$(MSBuildProjectName)\</OutDir>
+    <IntDir>$(LrpBuildRoot)obj\$(LrpPlatform)\$(LrpConfiguration)\$(MSBuildProjectName)\</IntDir>
+    <GeneratedFilesDir>$(LrpBuildRoot)generated\$(LrpPlatform)\$(LrpConfiguration)\$(MSBuildProjectName)\</GeneratedFilesDir>
+  </PropertyGroup>
+</Project>

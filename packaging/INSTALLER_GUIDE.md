@@ -4,8 +4,9 @@ This guide covers the release flow for generating the unpackaged `.exe` installe
 
 ## Files
 
-- Inno script: `installer/LastRichPresence.iss`
-- Output installer: `dist/LastRichPresence-Setup-x64.exe`
+- Inno script: `packaging/LastRichPresence.iss`
+- App build output it packages: `build/bin/x64/Release-Inno/Last Rich Presence/`
+- Output installer: `build/dist/LastRichPresence-Setup-x64.exe`
 
 ## Goal
 
@@ -43,7 +44,7 @@ msbuild "Last Rich Presence.sln" -t:Build -p:Configuration=Release-Inno -p:Platf
 Compile the installer:
 
 ```powershell
-"C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "installer\LastRichPresence.iss"
+"C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "packaging\LastRichPresence.iss"
 ```
 
 ## Output
@@ -51,7 +52,7 @@ Compile the installer:
 Installer output:
 
 ```text
-dist\LastRichPresence-Setup-x64.exe
+build\dist\LastRichPresence-Setup-x64.exe
 ```
 
 ## Optional Smoke Test
@@ -59,7 +60,7 @@ dist\LastRichPresence-Setup-x64.exe
 Silent install:
 
 ```powershell
-.\dist\LastRichPresence-Setup-x64.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-
+.\build\dist\LastRichPresence-Setup-x64.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-
 ```
 
 Installed app location:
@@ -115,9 +116,9 @@ Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" -Name Las
 
 Check these paths:
 
-- App icon resource: `app_icon.rc`
+- App icon resource: `packaging\app_icon.rc`
 - Source icon: `Assets\logo.ico`
-- Installer script: `installer\LastRichPresence.iss`
+- Installer script: `packaging\LastRichPresence.iss`
 
 Windows icon caching can also delay icon refresh.
 
@@ -127,4 +128,4 @@ Windows icon caching can also delay icon refresh.
 - Recursive copy of release output
 - Excludes debug and development artifacts (`*.pdb`, `*.lib`, `*.exp`, etc.)
 - Supports optional desktop icon
-- Uses `installer\LICENSE.txt` for the license page
+- Uses the repository `LICENSE` for the license page

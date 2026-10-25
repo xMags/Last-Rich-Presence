@@ -154,11 +154,11 @@ The extension communicates with the desktop app through Chromium native messagin
 
 For installer-focused release steps, use the dedicated guide:
 
-- [installer/INSTALLER_GUIDE.md](installer/INSTALLER_GUIDE.md)
+- [packaging/INSTALLER_GUIDE.md](packaging/INSTALLER_GUIDE.md)
 
 Typical release outputs:
 
-- Inno installer: `dist\LastRichPresence-Setup-x64.exe`
+- Inno installer: `build\dist\LastRichPresence-Setup-x64.exe`
 - MSIX build artifacts: produced from `Release-MSIX`
 
 ## Privacy and Network Notes
@@ -185,7 +185,7 @@ Last Rich Presence/
 |  |- core/                 # Detection, presence building, settings, Discord IPC
 |  |- ui/                   # WinUI shell, pages, settings, tray, animations
 |- browser-extension/       # Optional MV3 companion extension
-|- installer/               # Inno Setup script and installer guide
+|- packaging/               # App/MSIX manifests, icon resource, Inno Setup script and guide
 |- scripts/                 # Build and verification scripts
 |- tests/                   # Native guard tests
 |- Assets/                  # App branding and curated fallback logos

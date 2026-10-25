@@ -20,7 +20,7 @@
 - C++ style is defined by `.editorconfig` and `.clang-format`.
 - Prefer small helpers over growing `MainWindow` or detector files further.
 - Keep generated files, build outputs, and packaging artifacts out of source control.
-- Do not hand-edit `Generated Files`.
+- All build output goes to `build/` (see `Directory.Build.props`); never hand-edit `build/generated`.
 
 ## Verification
 

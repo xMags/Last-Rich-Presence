@@ -3,7 +3,7 @@
 #define MyAppPublisher "Last Projects"
 #define MyAppURL "https://lastprojects.com/"
 #define MyAppExeName "Last_Rich_Presence.exe"
-#define BuildOutputDir "..\x64\Release-Inno\Last Rich Presence"
+#define BuildOutputDir "..\build\bin\x64\Release-Inno\Last Rich Presence"
 
 [Setup]
 AppId={{BE5F3A61-C450-4822-B5EB-C575F4D5ED53}
@@ -13,7 +13,7 @@ AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
 AppUpdatesURL={#MyAppURL}
-LicenseFile=LICENSE.txt
+LicenseFile=..\LICENSE
 DefaultDirName={localappdata}\Programs\{#MyAppName}
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
@@ -22,7 +22,7 @@ ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 MinVersion=10.0
-OutputDir=..\dist
+OutputDir=..\build\dist
 OutputBaseFilename=LastRichPresence-Setup-x64
 SetupIconFile=..\Assets\logo.ico
 UninstallDisplayIcon={app}\Assets\logo.ico
